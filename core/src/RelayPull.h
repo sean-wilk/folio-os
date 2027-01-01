@@ -1,5 +1,6 @@
 #pragma once
-#include "RelayExport.h"
+#include "BookSync.h"
+#include "RelayMirror.h"
 #include "RelayCatalogue.h"
 #include "ReadingExchange.h"
 #include <atomic>
@@ -15,6 +16,8 @@ struct RelayResponse {
   unsigned length = 0;
   bool started = false, reusable = true;
   bool deliveryOnly = false;
+  BookPolicy policy{};
+  bool legacyBooks = false;
   template <class Read>
   int headers(Read read) {
     char line[512];
@@ -54,6 +57,12 @@ struct RelayResponse {
           const char* role = colon + 1 + strspn(colon + 1, " \t");
           if (!strcasecmp(role, "delivery")) deliveryOnly = true;
         }
+        if (!strncasecmp(line, "X-Folio-Book-Legacy:", 20)) {
+          if (legacyBooks || strcmp(colon + 1 + strspn(colon + 1, " \t"), "1")) return 0;
+          legacyBooks = true;
+        }
+        if (!strncasecmp(line, "X-Folio-Book-Sync:", 18) &&
+            !policy.parse(colon + 1 + strspn(colon + 1, " \t"))) return 0;
         if (strncasecmp(line, "Content-Length:", 15)) continue;
         auto* value = colon + 1;
         value += strspn(value, " \t");
@@ -80,6 +89,12 @@ class RelayPull {
  public:
   // The foreground reads only this stage until the Wi-Fi task has finished.
   RelayExport outgoing;
+  RelayMirror mirror;
+  BookSettings booksMode{};
+  BookPolicy observed{};
+  bool applied = false, legacyTitles = true, changedElsewhere = false;
+  int readingCode = -1;
+  char report[100]{};
   std::unique_ptr<ReadingExchange> reading;
   RelayCatalogue list;
   bool browsing = false;
@@ -114,10 +129,12 @@ class RelayPull {
     return true;
   }
   bool explicitShare = false, sentList = false;
-  enum class Step { Wifi, Time, Connect, Queue, File, Save, Receipt, Share, Reading };
+  enum class Step { Wifi, Time, Connect, Queue, File, Save, Receipt, Share, Reading, Mirror, Settings };
   std::atomic<Step> step{Step::Wifi};
   static const char* progress(Step at) {
     switch (at) {
+      case Step::Mirror: return "Comparing books with Relay…";
+      case Step::Settings: return "Saving book sync…";
       case Step::Reading:
         return "Comparing reading on this card…";
       case Step::Share: return "Encrypting and sending to Relay…";
@@ -151,6 +168,12 @@ class RelayPull {
   bool begin(bool skip = false) {
     if (running || (skip && !canSkip)) return false;
     sentList = explicitShare = false;
+    mirror.reset();
+    booksMode = {};
+    observed = {};
+    readingCode = -1;
+    applied = changedElsewhere = false;
+    legacyTitles = true;
     reading.reset();
     list.reset();
     browsing = false;
@@ -172,6 +195,7 @@ class RelayPull {
     opened = false;
   }
   void poll(const Library* books) {
+    mirror.poll(books);
     if (reading) reading->poll();
     if (outgoing.active) outgoing.poll();
     const auto n = pending.load();
@@ -187,19 +211,27 @@ class RelayPull {
   const char* finish(int code, ReadingState* ui = nullptr) {
     const bool backup = outgoing.backup;
     const bool incomplete = outgoing.incomplete;
+    bool noted = true;
+    if (!deliveryOnly && (observed.revision || booksMode.remote.revision)) {
+      if (saved() && book()) noted = mirror.remember(config, item.digest);
+      else if (backup && code == 201) noted = mirror.remember(config, outgoing.digest);
+    }
     outgoing.close();
+    mirror.release();
     close();
     running = false;
     block.reset();
     canSkip = offered && !saved() && code != 401 && code != 402 && code != 403 && code != 409;
     if (reading) {
       const char* message = nullptr;
-      if (reading->requested && ui) message = reading->finish(*ui, code);
+      if (reading->requested && ui) message = reading->finish(*ui, readingCode < 0 ? code : readingCode);
       deliveryOnly |= reading->deliveryOnly;
       if (message && ui) ui->result = message;
       reading.reset();
-      if (message && code != 401 && code != 402) return message;
+      if (message && step == Step::Reading && code != 401 && code != 402 &&
+          !changedElsewhere && !(observed.revision && observed.mode > booksMode.consent)) return message;
     }
+    if (!noted) return "Book saved. Check card space for sync history.";
     if (deliveryOnly && !saved() && code == 204 && !*after)
       return "No deliveries. This link receives files only.";
     if ((browsing || requested[0]) && code == 403) return "Allow browsing on Classic in your web library.";
@@ -215,7 +247,11 @@ class RelayPull {
       if (code == 413) return "No room in Relay. Free space and retry.";
       if (code != 401 && code != 402) return "Could not share. Check Relay and try again.";
     }
+    if (changedElsewhere || code == 412) return "Book sync changed. Check now to refresh.";
+    if (step == Step::Settings && code != 401 && code != 402)
+      return "Setting pending. Check Devices and try again.";
     if (code == -2) return "Relay cannot skip this item. Check your queue.";
+    if (code == 409 && step == Step::Mirror) return "Library changed. Check now to compare again.";
     if (code == 409)
       return saved() ? "Saved on card. Relay queue changed. Sync again." : "Relay queue changed. Sync again.";
     if (saved())
@@ -224,6 +260,23 @@ class RelayPull {
                          : "Relay saved an article. Open Read > Articles.";
     if (code == 401 || code == 403) return "Relay access denied. Check the reader key.";
     if (code == 402) return "Delivery suspended. Check your Relay plan in Folio.";
+    if (observed.revision && observed.mode > booksMode.consent)
+      return "Review Book sync to allow this change.";
+    if (code == 413 && step == Step::Share) return "No room in Relay. Free space and retry.";
+    if (step == Step::Mirror && code != 204) {
+      if (mirror.needsCard()) return "Check card and sync history. Try Selected books.";
+      if (code == 413) return "Relay is full. Free space and check again.";
+      if (code == 429) return "Sync paused. Wait before checking again.";
+      return "Books paused. Check now to resume.";
+    }
+    if (mirror.started) {
+      if (mirror.skipped || mirror.leftLocal)
+        snprintf(report, sizeof(report), "%u added · %u skipped · %u kept local", mirror.uploaded, mirror.skipped, mirror.leftLocal);
+      else if (mirror.complete)
+        snprintf(report, sizeof(report), "%u checked · %u added to Relay", mirror.total, mirror.uploaded);
+      else snprintf(report, sizeof(report), "%u added. Check now to finish syncing.", mirror.uploaded);
+      return report;
+    }
     if (incomplete && code == 204) return RelayExport::IncompleteList;
     if (sentList) return "Relay up to date. Titles shared.";
     if (step == Step::Share && code == 204) return "No deliveries. Title sharing needs attention.";
@@ -243,16 +296,16 @@ class RelayPull {
   template <class Connection>
   int fetch(Connection& link, uint32_t now = 0) {
     auto read = [&](uint8_t* data, unsigned n) { return link.read(data, n); };
-    auto share = [&]() -> int {
+    auto share = [&](unsigned rev = 0) -> int {
       step = Step::Share;
-      if (!outgoing.send(link, config, now)) return 0;
+      if (!outgoing.send(link, config, now, rev)) return 0;
       RelayResponse result;
       const int code = result.headers(read);
       sentList = code == 204 && !outgoing.backup;
       return code;
     };
     if (explicitShare) return share();
-    char delivery[sizeof("X-Folio-Delivery: \r\n") + 32]{};
+    char delivery[128]{};
     // One origin, sequential requests. Both callers consume the exact
     // authenticated body before another request can use the socket.
     bool reuse = false;
@@ -293,20 +346,73 @@ class RelayPull {
       if (code != 200) return code == 204 ? 0 : code;
       return catalogue(read, next.length) ? 200 : 0;
     }
+    const bool normal = !*after && !requested[0] && !deliveryOnly;
+    auto& local = booksMode;
+    if (normal && local.pending != BookMode::Unknown) {
+      step = Step::Settings;
+      snprintf(delivery, sizeof(delivery), "X-Folio-Book-Mode: %s\r\nX-Folio-Revision: %u\r\n",
+               modeWire(local.pending), unsigned(local.remote.revision));
+      RelayResponse update;
+      const int code = request("/v1/reader/book-sync", true, update);
+      if (code == 409) changedElsewhere = true;
+      else if (code != 204 || update.deliveryOnly || !local.accepts(update.policy) ||
+               update.policy.mode != local.pending || !update.policy.revision)
+        return code == 204 ? 0 : code;
+      else {
+        observed = update.policy;
+        applied = true;
+        local.observe(observed, true);
+      }
+      step = Step::Queue;
+      delivery[0] = 0;
+    }
+    if (normal && local.approved() && local.remote.revision)
+      snprintf(delivery, sizeof(delivery), "X-Folio-Book-Applied: %u\r\n", unsigned(local.remote.revision));
     char chosen[64];
     if (requested[0]) snprintf(chosen, sizeof(chosen), "/v1/reader/request/%s", requested);
     int result = requested[0] ? request(chosen, true, next) : request("/v1/reader/next", false, next);
     deliveryOnly |= next.deliveryOnly;
     if (result == 204 && deliveryOnly) return result;
-    // Delivery always comes first. A stale inventory must never delay a waiting
-    // book.
-    if (result == 204 && outgoing.active && !*after && !requested[0]) {
-      const int code = share();
-      if (outgoing.backup) return code;
-    }
-    if (result == 204 && reading && !*after && !requested[0]) {
-      step = Step::Reading;
-      return reading->sync<RelayResponse>(link, config, !outgoing.active && next.reusable);
+    if (next.legacyBooks && !local.remote.revision && next.policy.mode != BookMode::All) next.policy = {};
+    if (normal && !deliveryOnly && (result == 200 || result == 204) && local.accepts(next.policy))
+      observed = next.policy;
+    // Never let a pending edit or a stale grant send data. Incoming deliveries
+    // have priority over reading updates, queued books and the automatic scan.
+    if (result == 204 && normal) {
+      if (local.remote.revision && (!local.accepts(next.policy) || next.legacyBooks)) {
+        changedElsewhere = true;
+        return 409;
+      }
+      const bool fresh = local.accepts(next.policy) && next.policy.revision && !changedElsewhere &&
+                         next.policy.mode <= local.consent;
+      const bool legacy = !local.remote.revision && !next.policy.revision && !changedElsewhere;
+      const bool titles = fresh ? next.policy.mode >= BookMode::Titles : legacy && legacyTitles;
+      const bool selected = fresh ? next.policy.mode >= BookMode::Selected : legacy;
+      bool keep = next.reusable;
+      delivery[0] = 0;
+      if (outgoing.active && outgoing.backup && selected) return share();
+      if (outgoing.active && !outgoing.backup && titles) {
+        const int code = share(fresh ? next.policy.revision : 0);
+        if (fresh && code != 204) return code;
+        keep = false;
+      }
+      if (reading) {
+        step = Step::Reading;
+        readingCode = reading->sync<RelayResponse>(link, config, keep);
+        if (readingCode != 204 && (!fresh || next.policy.mode != BookMode::All || !mirror.total ||
+            reading->deliveryOnly || (readingCode != 403 && readingCode != 409))) return readingCode;
+        keep = false;
+      }
+      if (fresh && next.policy.mode == BookMode::All && mirror.total) {
+        step = Step::Mirror;
+        RelayResponse shelf;
+        reuse = keep;
+        int code = request("/v1/reader/books", false, shelf);
+        if (code != 200) return code == 204 ? 0 : code;
+        if (shelf.deliveryOnly || !catalogue(read, shelf.length)) return 0;
+        return mirror.run<RelayResponse>(link, config, list, next.policy.revision, now);
+      }
+      if (changedElsewhere) return 409;
     }
     if (result != 200) return result;
     char json[128];

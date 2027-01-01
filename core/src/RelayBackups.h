@@ -188,7 +188,7 @@ class RelayBackups {
   }
   template <class Store>
   const char* finish(Store& prefs, SyncPanel& ui, int code, bool changed) {
-    if (code == 201) return drop(prefs, ui) ? "Backed up. Open Share books for the queue."
+    if (code == 201) return drop(prefs, ui) ? "Book saved. Check the backup queue."
                                           : "Book kept. Check the backup queue.";
     if (!changed && (code == 0 || code == 429 || code >= 500)) return "Backup waiting. Retry on Wi-Fi.";
     Record next = data;

@@ -16,6 +16,7 @@ struct ActivationTask {
   ActivationCode code;
   char comparison[7]{};
   PhonePacket packet;
+  BookMode initialBooks = BookMode::Unknown;
   const char* error = "Could not join Wi-Fi. Open Menu > Wi-Fi to choose a network.";
   bool acknowledged = false;
 
@@ -25,7 +26,7 @@ struct ActivationTask {
   template <class Store>
   Decision approve(Store& store, RelayConfig& config, const Activation& ui, uint32_t now) {
     if (stage.load() != Reviewing || decision.load() != Pending || !ui.accepts(now) || ui.since != since ||
-        strcmp(ui.comparison, comparison) || expired(now))
+        strcmp(ui.comparison, comparison) || ui.books != initialBooks || expired(now))
       return Declined;
     bool saved = RelayLink::save(store, packet, config);
     packet.reset();
@@ -50,6 +51,9 @@ struct ActivationTask {
     RelayResponse response;
     int status = response.headers([&](uint8_t* out, unsigned size) { return link.read(out, size); });
     if (status == 200) {
+      if (!strcmp(path, "poll") && response.policy.valid() && response.policy.revision == 1 &&
+          response.policy.ceiling == response.policy.mode)
+        initialBooks = response.policy.mode;
       char json[1260];
       if (!reply || response.length > sizeof(json) ||
           !link.read(reinterpret_cast<uint8_t*>(json), response.length) ||

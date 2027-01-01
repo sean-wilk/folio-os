@@ -1,12 +1,30 @@
-# Classic 1.5.5-public-dev
+# Classic 1.5.7-public-dev
 
 Read and Today stay available offline. This build targets the X4 Classic only. Keep the application image separate from all boot and factory data. [The update preflight](RELEASE-PREFLIGHT.md) is an offline operator check. There is no OTA write path.
+
+## Keep books in Relay
+
+In the web library, open **Devices** and choose your main reader. Android’s **Readers and book sync** opens the same controls in a browser. The web library is where you grant the reader access. The Classic can pause or narrow that permission and resume it later.
+
+| Book sync | What goes to Relay |
+| --- | --- |
+| **All books** | The title list and a copy of each supported EPUB already on the card or added later. This is the starting choice for a new main reader linked by QR. |
+| **Selected books** | The title list and only the EPUBs you choose. On the Classic use **Folio Relay → Book sync → Choose a book**. |
+| **Off** | No new book uploads from this reader. You can still send it individual deliveries. |
+
+For an existing link, keep the link and choose **All books → Save book sync** on the web. On the Classic, choose **Menu → Folio Relay → Check now** on Wi-Fi. Open **Book sync → All books → Confirm** when prompted. Allow the first scan to finish. Older or unconfigured links keep the previous **Share books** controls until the first settings update arrives. Additional named readers have their own delivery queues and receive only the files you send them.
+
+**Waiting for reader** means the choice is saved in Relay. **Confirmed on reader** means the reader has acknowledged that choice. Check **Library** for actual copies. A title in the card list alone is not a stored EPUB. To read a cloud copy offline, use **Book sync → Browse Relay**. Downloading is on demand. Changing sync mode never erases your card or removes copies from Relay. Reading places and article titles have separate controls.
+
+**Check now** collects a waiting delivery first. Check again for the book scan once deliveries and manually queued backups have cleared. A full pass compares file contents, including books with different names. A Wi-Fi session lasts up to three minutes. Repeat **Check now** to resume after an interruption. A partial book starts again from its beginning. With **On wake**, a background check considers one book at a time. An unchanged shelf waits at least 15 minutes between checks and six hours after reaching the end. These intervals apply to book scans only.
+
+The scan uses the reader’s indexed bookshelf. It skips unreadable files, non-EPUBs and EPUBs over 16 MiB. A partial index or a shelf over 500 entries needs attention. The title list is limited to 64 KiB. Your Relay storage allowance also applies. A local receipt file in **/Folio** records up to 2,048 distinct copies per library without titles or filenames. If a confirmed copy is later removed from Relay, this card keeps its copy without automatically uploading it again. Use **Choose a book** to restore it. Removing that receipt file, changing cards or deleting a copy before the reader has recorded it can cause another upload. If the receipt file is damaged or full, use **Selected books** until the card history is resolved.
 
 ## Sync article titles and reading places
 
 The primary Classic can exchange reading places over Wi-Fi with an unlocked web library. Additional reader links accept deliveries only. A delivery-only reader identifies itself after its first queue check. It can receive and acknowledge its own books and articles, but cannot publish a card inventory or use reading sync. Paper stays offline.
 
-1. In the hosted web library, open **Devices → Sync settings → Reading sync**. In the standalone companion, open **Reader → Reading sync** and allow the information you want to share.
+1. In the hosted web library, open **Devices → your main reader → Articles and reading progress**. In the standalone companion, open **Reader → Reading sync** and allow the information you want to share.
 2. On the primary Classic, open **Read → Reading tools → Folio Relay → Reading sync**. Choose **Article titles**, **Reading places**, or both. Each starts off and needs its own confirmation. The previous **Share books** setting covers book titles and opening order only.
 3. Choose **Sync now** for the initial scan and leave the reading screen closed. A full check uses the linked Relay, saved Wi-Fi and more than 20% battery. **Article titles** replaces the shared list with the current card’s titles. It does not upload article bodies, pictures, authors or URLs. To read an article on the web, keep a copy of that article in Relay.
 4. For ordinary use, leave **Menu → Updates → On wake** enabled. Wi-Fi checks try delivery first, then a queued book backup, then reading sync when the queue is empty. An intervening delivery or backup defers reading sync to another check. The reader does this work after startup. Turning off automatic checks leaves **Sync now** available.
@@ -24,7 +42,7 @@ The primary Classic can exchange reading places over Wi-Fi with an unlocked web 
 
 ## Review a book for backup
 
-In the development branch, **Reading tools → Folio Relay → Share books → Back up a book** shows the selected EPUB, the encrypted storage required and a choice of **Back up now** or **Queue for Wi-Fi**. The owner must allow book uploads on the web. Title updates require a separate action on the reader and start off. Neither option opts future files into backup.
+On a configured reader, **Reading tools → Folio Relay → Book sync → Choose a book** shows the selected EPUB, the encrypted storage required and a choice of **Back up now** or **Queue for Wi-Fi**. The owner must allow book uploads on the web. Title updates require a separate action on the reader and start off. Neither option opts future files into backup.
 
 **Queue for Wi-Fi** checks one selected file in 16 KiB blocks. Back cancels during checking. The reader keeps up to four reviewed EPUBs of at most 16 MiB each. It saves path and content fingerprints, lengths and the link binding in local preferences. Only indexed card entries can be chosen. A normal Relay check delivers incoming items first. When none are waiting it can upload one queued book. With automatic checks disabled, use **Check now**. Pausing Relay holds the queue. Disconnecting or changing the link clears it. **Backup queue** lists waiting books, the total room required and actions to remove the first book or clear the queue. These actions leave all saved copies intact.
 

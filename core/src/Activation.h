@@ -1,5 +1,6 @@
 #pragma once
 #include "Chrome.h"
+#include "BookSync.h"
 
 namespace core {
 // The Wi-Fi task never draws on the panel. Only these public values are
@@ -27,6 +28,7 @@ struct Activation {
   static constexpr uint32_t Lifetime = 300000;
   enum Phase { Off, Joining, Scan, Review, Closing, Error, Linked };
   Phase phase = Off;
+  BookMode books = BookMode::Unknown;
   ActivationCode code;
   char comparison[7]{};
   const char* message = nullptr;
@@ -72,11 +74,14 @@ struct Activation {
       c.text(24, 277, 24, Host, 432, 1, false, true);
       c.text(24, 390, 66, comparison, 432, 1, true, true);
       c.rule(448);
-      c.text(24, 503, 23, "Only approve if you see this exact code in your own Folio library.", 432, 3, true);
-      c.text(24, 628, 21,
-             replacing ? "Approval replaces your Relay link. Books on this card stay here."
-                       : "Approval lets this Classic receive items from your library over Wi-Fi.",
-             432, 3);
+      c.text(24, 493, 22, replacing ? "Match the code in your library. This replaces the existing link."
+                                    : "Only approve if the code matches your own Folio library.", 432, 3, true);
+      c.text(24, 609, 21,
+             books == BookMode::All ? "All books sends titles and copies of current and future EPUBs to your library."
+             : books == BookMode::Selected ? "Selected books shares titles and copies only the EPUBs you choose."
+             : books == BookMode::Off ? "Book sync is off. You can still receive deliveries."
+                                      : "Your card copies stay here. Review book settings in Folio Relay.",
+             432, 4);
       c.hints("Approve", "Decline", nullptr, nullptr);
     } else {
       c.text(24, 240, 30,

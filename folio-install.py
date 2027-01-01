@@ -23,7 +23,7 @@ SECTOR = 4096
 # The esptool stub pads uncompressed transfers to its block size. Preserve the full tail.
 BLOCK = 16384
 TABLE = "601dfe32ceb78f9bf441fdec3047291a65bce575f41396d8555ca446f173ebef"
-VERSION = b"1.5.6-public-dev"
+VERSION = b"1.5.7-public-dev"
 HEX = re.compile("[0-9a-f]{64}")
 
 
