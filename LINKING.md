@@ -1,6 +1,6 @@
 # Connect a Classic to your library
 
-Folio Daily 1.5.6 development builds support reader sign-in with a matching hosted Relay. Paper stays offline. You can also use Daily without an account and read from the card.
+Folio Daily 1.5.7 development builds support reader sign-in with a matching hosted Relay. Paper stays offline. You can also use Daily without an account and read from the card.
 
 ## Link with a phone or computer
 
@@ -75,8 +75,14 @@ For self-hosting or an older build, open your own library over HTTPS. The hosted
 - **Asked to unlock**. A password-protected library normally opens with your password in a new browser. An older library may need its original backup once. After a password reset, use a previously trusted browser, a recovery code or the original backup. Keep your recovery method private.
 - **No sign-in option**. Check that you have the Daily build with reader sign-in and a matching hosted service. The QR under **Sync phone** opens the companion for Bluetooth setup.
 
+## Sync the books already on your card
+
+In your web library, open **Devices → your main reader → All books → Save book sync**. On an existing link choose **Menu → Folio Relay → Check now**, then **Book sync → All books → Confirm**. A new main reader linked by QR offers this choice during sign-in. No need to replace an existing link. For individual copies choose **Selected books** and use **Choose a book** on the reader.
+
+See [book sync and its limits](core/MOBILE-LIBRARY.md#keep-books-in-relay) for downloads, background checks and how deletions work.
+
 ## Check one reading place
 
-In the hosted library, open **Devices → Sync settings → Reading sync** and allow reading progress. On the primary Classic turn a page in a book, then go Back to save your place. In **Menu → Folio Relay → Reading sync**, enable **Reading places** and choose **Sync now**.
+In the hosted library, open **Devices → your main reader → Articles and reading progress** and allow reading progress. On the primary Classic turn a page in a book, then go Back to save your place. In **Menu → Folio Relay → Reading sync**, enable **Reading places** and choose **Sync now**.
 
 This shares positions for matching editions. Article titles are a separate choice. See [reading sync and conflicts](core/MOBILE-LIBRARY.md) for what happens if you read on two devices before syncing.

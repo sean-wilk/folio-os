@@ -1,6 +1,7 @@
 #pragma once
 #include "Activation.h"
 #include "BookShelf.h"
+#include "BookSync.h"
 #include "Chrome.h"
 #include "CompanionQr.generated.h"
 #include "Controls.h"
@@ -26,6 +27,8 @@ struct SyncPanel {
   bool relayCard = false, relayReady = false;
   bool relayStored = false, relayPaused = false, relayOwnWifi = false;
   bool relayBusy = false, relayCanSkip = false, relaySuspended = false;
+  BookSettings bookSync;
+  BookMode bookChoice = BookMode::Unknown;
   bool sharingTitles = false, showCatalogue = false;
   bool deliveryOnly = false;
   RelayCatalogue catalogue;
@@ -79,6 +82,7 @@ struct SyncPanel {
     RelayDecline,
     RelayNow,
     RelayNext,
+    SetBookSync,
     ShareTitles,
     StopTitles,
     BackupBook,

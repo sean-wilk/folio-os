@@ -25,6 +25,7 @@ class ReadingTools {
     ReviewPlaces,
     CloudBooks,
     Share,
+    ConfirmBooks,
     PickBook,
     ReviewBook,
     BackupQueue,
@@ -75,6 +76,12 @@ class ReadingTools {
   static constexpr const char* menu[] = {"Sync selected items", "Downloads",       "Folio Relay",
                                          "Reading style",       "Delete articles", "Delete books",
                                          "Reading history"};
+  enum RelayRow { Check, Pause, Unlink, Link, Places, Copies, Skip };
+  RelayRow relayRow(int i) const {
+    static constexpr RelayRow current[] = {Check, Copies, Places, Pause, Link, Unlink, Skip};
+    if (sync.deliveryOnly) return i == 4 ? Skip : RelayRow(i);
+    return sync.bookSync.remote.revision ? current[i] : RelayRow(i);
+  }
   void show(View v) {
     view = v;
     row = 0;
@@ -237,6 +244,54 @@ class ReadingTools {
       else row = move(row, sync.catalogue.count, k);
       return;
     }
+    if (view == ConfirmBooks) {
+      if (k == Key::Back || sync.deliveryOnly) return show(Share);
+      if (k == Key::Open && !sync.relayBusy) {
+        sync.action = Action::SetBookSync;
+        show(Relay);
+      }
+      return;
+    }
+    if (view == Share && sync.bookSync.remote.revision) {
+      auto& setting = sync.bookSync;
+      if (k == Key::Back || sync.deliveryOnly) return show(Relay);
+      notice = nullptr;
+      if (k != Key::Open) {
+        row = move(row, 5 + int(sync.backups.count > 0), k);
+        return;
+      }
+      if (sync.relayBusy) {
+        notice = "Wait for the current sync.";
+        return;
+      }
+      if (row < 3) {
+        sync.bookChoice = row == 0 ? BookMode::All : row == 1 ? BookMode::Selected : BookMode::Off;
+        if (sync.bookChoice > setting.remote.ceiling) {
+          notice = "Allow this in your web library under Devices, then use Check now.";
+          return;
+        }
+        if (sync.bookChoice != BookMode::Off) return show(ConfirmBooks);
+        sync.action = Action::SetBookSync;
+        return show(Relay);
+      }
+      if (row == 5 && sync.backups.count) return show(BackupQueue);
+      if (setting.effective() < BookMode::Selected) {
+        notice = "Choose All books or Selected books first.";
+        return;
+      }
+      if (row == 3) {
+        if (!lib.count()) {
+          notice = "No books on the card.";
+          return;
+        }
+        show(PickBook);
+        row = lib.selection();
+      } else {
+        sync.action = Action::BrowseRelay;
+        show(Relay);
+      }
+      return;
+    }
     if (view == Share) {
       if (k == Key::Back) return show(Relay);
       if (k != Key::Open) {
@@ -392,14 +447,15 @@ class ReadingTools {
         row = move(row, (sync.deliveryOnly ? 4 : 6) + int(sync.relayCanSkip), k);
         return;
       }
-      if (!row) sync.action = Action::RelayNow;
-      else if (row == 1) sync.action = Action::RelayPause;
-      else if (row == 2) show(Disconnect);
-      else if (row == 3) signIn();
-      else if (sync.deliveryOnly || row == 6) {
-        if (sync.relayCanSkip) sync.action = Action::RelayNext;
-      } else if (row == 4) show(ReadingSync);
-      else show(Share);
+      switch (relayRow(row)) {
+        case Check: sync.action = Action::RelayNow; break;
+        case Pause: sync.action = Action::RelayPause; break;
+        case Unlink: show(Disconnect); break;
+        case Link: signIn(); break;
+        case Skip: if (sync.relayCanSkip) sync.action = Action::RelayNext; break;
+        case Places: show(ReadingSync); break;
+        case Copies: show(Share); break;
+      }
       return;
     }
     if (view == Style) return styleKey(k, text, body);
@@ -613,6 +669,43 @@ class ReadingTools {
       c.hints("Get", "Back");
       return;
     }
+    if (view == ConfirmBooks) {
+      bool all = sync.bookChoice == BookMode::All;
+      pageTitle(c, all ? "Sync all books?" : "Select books?");
+      c.text(24, 204, 25, all ? "Keep a copy in Relay" : "Choose what to copy", 432, 1, true);
+      c.text(24, 257, 22,
+             all ? "Share the title list and copy current and future EPUBs to your library over Wi-Fi."
+                 : "Share the title list. Only books you choose or already queued will be copied to Relay.",
+             432, 4);
+      c.text(24, 409, 21, "Books stay on this card. Download other books from Browse Relay when you want them.", 432, 4);
+      c.text(24, 558, 19, "Encrypted EPUBs up to 16 MiB each. Only share books you can copy.", 432, 3);
+      c.hints("Confirm", "Cancel", nullptr, nullptr);
+      return;
+    }
+    if (view == Share && sync.bookSync.remote.revision) {
+      pageTitle(c, "Book sync");
+      const auto& setting = sync.bookSync;
+      snprintf(label, sizeof(label), "%s%s", setting.needsReview() ? "Requested   ·   " : "This reader   ·   ",
+               setting.needsReview() ? modeLabel(setting.remote.mode) : setting.label());
+      c.text(24, 192, 23, label, 432, 1, true);
+      const char* options[] = {"All books", "Selected books", "Off", "Choose a book…", "Browse Relay", "Backup queue"};
+      if (row >= 5 + int(sync.backups.count > 0)) row = 0;
+      for (int i = 0; i < 5 + int(sync.backups.count > 0); ++i) {
+        if (i == 3) c.rule(408);
+        c.item(216 + 60 * i + (i >= 3 ? 18 : 0), options[i], row == i, 54);
+      }
+      c.text(24, 628, 20,
+             notice ? notice
+             : row == 0 && setting.remote.ceiling < BookMode::All ? "Allow All books in Devices on the web, then use Check now."
+             : row == 0 ? "Copy current and new EPUBs to Relay. Check now scans your bookshelf."
+             : row == 1 ? "Share titles. Only copy EPUBs you pick."
+             : row == 2 ? "Stop book uploads. Keep existing copies and receive books you send."
+             : row == 3 ? "Pick a single EPUB to save in Relay."
+             : row == 4 ? "Download a book to read offline."
+                        : "Review or remove queued books.", 432, 4);
+      c.hints("Select", "Back");
+      return;
+    }
     if (view == Share) {
       pageTitle(c, "Share books");
       c.text(24, 195, 23, sync.sharingTitles ? "Title updates on" : "Title updates off", 432, 1, true);
@@ -632,7 +725,7 @@ class ReadingTools {
                  ? "Review or remove queued books."
              : row == 2 ? "Choose from books kept in Relay."
              : row == 1 ? "Keep one EPUB in your linked Relay library."
-                        : "Titles, recent order and your last saved place.",
+                        : "Share book titles and recent order.",
              432, 2);
       c.hints("Select", "Back");
       return;
@@ -812,37 +905,39 @@ class ReadingTools {
              sync.relayOwnWifi ? "Wi-Fi from the card"
              : sync.linked     ? "Saved reader Wi-Fi"
                                : SyncPanel::WifiHelp);
-      c.text(24, 278, 20, sync.relayResult ? sync.relayResult : "Check for one item at a time.", 432, 2);
-      if (row >= (sync.deliveryOnly ? 4 : 6) + int(sync.relayCanSkip)) row = 0;
-      c.item(320, "Check now", !row, 45);
-      c.item(369, sync.relayPaused ? "Resume Relay" : "Pause Relay", row == 1, 45);
-      c.item(418, "Disconnect…", row == 2, 45);
-      c.item(467, "Sign in to Folio", row == 3, 45);
+      c.text(24, 278, 20, sync.relayResult ? sync.relayResult : "Check for new books and deliveries.", 432, 2);
+      const int rows = (sync.deliveryOnly ? 4 : 6) + int(sync.relayCanSkip);
+      if (row >= rows) row = 0;
+      if (sync.bookSync.remote.revision)
+        snprintf(label, sizeof(label), "Book sync   ·   %s", sync.bookSync.label());
+      else if (sync.backups.count)
+        snprintf(label, sizeof(label), "Share books   ·   %u %s", sync.backups.count,
+                 sync.backups.paused ? "paused" : "queued");
+      else strcpy(label, "Share books…");
+      const char* choices[] = {"Check now", sync.relayPaused ? "Resume Relay" : "Pause Relay",
+                               "Disconnect…", sync.bookSync.remote.revision ? "Change library…" : "Sign in to Folio",
+                               reading.conflict.kind ? "Reading sync   ·   Review" : "Reading sync…", label, "Try next"};
+      for (int i = 0; i < rows; ++i) c.item(320 + 49 * i, choices[relayRow(i)], row == i, 45);
+      const auto selectedRow = relayRow(row);
       if (sync.deliveryOnly) {
-        if (sync.relayCanSkip) c.item(516, "Try next", row == 4, 45);
         c.text(24, 606, 21,
-               row == 3 ? "Keep your current link until you approve a replacement."
-                        : "Delivery only. Reading sync uses the primary Classic. Send books and articles "
-                          "from your web library.",
-               432, 5);
+               selectedRow == Link ? "Keep your current link until you approve a replacement."
+                                   : "Delivery only. Send books and articles from your web library. Book and "
+                                     "reading sync use the main reader.", 432, 5);
         c.hints("Select", "Back");
         return;
       }
-      c.item(516, reading.conflict.kind ? "Reading sync   ·   Review" : "Reading sync…", row == 4, 45);
-      if (sync.relayCanSkip) c.item(614, "Try next", row == 6, 45);
-      const int share = 5;
-      snprintf(label, sizeof(label), "Share books   ·   %u %s", sync.backups.count,
-               sync.backups.paused ? "paused" : "queued");
-      c.item(565, sync.backups.count ? label : "Share books…", row == share, 45);
-      help = row == share          ? "Share a list or back up one EPUB."
-             : row == 6            ? "Keep the failed item queued and check for another."
-             : row == 4            ? "Share article titles or resume reading across devices."
-             : row == 3            ? "Keep your link until you approve a replacement."
-             : row == 2            ? "Review what stays on your reader."
-             : row == 1            ? "Only Relay changes. Phone sync stays as it is."
+      help = selectedRow == Copies && sync.bookSync.remote.revision ? "Choose what goes to Relay or download a book."
+             : selectedRow == Copies ? "Share a list or back up one EPUB."
+             : selectedRow == Skip ? "Keep the failed item queued and check for another."
+             : selectedRow == Places ? "Share article titles or resume reading across devices."
+             : selectedRow == Link ? "Keep your link until you approve a replacement."
+             : selectedRow == Unlink ? "Review what stays on your reader."
+             : selectedRow == Pause ? "Only Relay changes. Phone sync stays as it is."
              : sync.relayPaused    ? "Resume Relay to check for new items."
              : sync.relaySuspended ? "Saved books and articles still open offline."
              : sync.relayCanSkip   ? "Retry this item or choose Try next."
+                                   : sync.bookSync.effective() == BookMode::All ? "Receive a delivery or sync books over Wi-Fi."
                                    : "One item per check. Change On wake in Menu > Updates.";
     } else if (view == Hub) {
       pageTitle(c, "Reading tools");

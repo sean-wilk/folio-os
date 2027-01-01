@@ -92,6 +92,49 @@ class Radio : public BLECharacteristicCallbacks, public BLESecurityCallbacks, pu
   bool shareNow = false, sendBook = false;
   bool wantCatalogue = false, wantTitle = false;
   bool readNow = false;
+  struct BookRecord {
+    uint8_t binding[32]{};
+    BookSettings settings{};
+  };
+  bool storeBooks(SyncPanel& ui, const BookSettings& settings) {
+    BookRecord record{}, check{};
+    if (!storage || !RelayExport::binding(direct.config, record.binding)) return false;
+    record.settings = settings;
+    if (prefs.putBytes("book-mode", &record, sizeof(record)) != sizeof(record) ||
+        prefs.getBytes("book-mode", &check, sizeof(check)) != sizeof(check) ||
+        memcmp(&record, &check, sizeof(check))) return false;
+    ui.bookSync = settings;
+    return true;
+  }
+  void loadBooks(SyncPanel& ui) {
+    ui.bookSync = {};
+    BookRecord record{};
+    uint8_t stamp[32];
+    if (storage && prefs.getBytesLength("book-mode") == sizeof(record) &&
+        prefs.getBytes("book-mode", &record, sizeof(record)) == sizeof(record) &&
+        RelayExport::binding(direct.config, stamp) && !memcmp(record.binding, stamp, sizeof(stamp)) &&
+        record.settings.consent >= BookMode::Off && record.settings.consent <= BookMode::All &&
+        record.settings.pending <= record.settings.consent &&
+        (!record.settings.remote.revision || record.settings.remote.valid()))
+      ui.bookSync = record.settings;
+    else if (ui.sharingTitles) ui.bookSync.consent = BookMode::Titles;
+  }
+  // Full catalogue reads are costly. Check a changed shelf immediately and
+  // space out background passes over an unchanged shelf across deep sleep.
+  struct ScanStamp {
+    uint8_t shelf[32];
+    uint32_t at, delay;
+  };
+  bool scanDue(uint32_t now) {
+    ScanStamp seen{};
+    const auto& shelf = direct.outgoing.revision;
+    return !shelf.valid || !now || prefs.getBytesLength("book-check") != sizeof(seen) ||
+           prefs.getBytes("book-check", &seen, sizeof(seen)) != sizeof(seen) ||
+           memcmp(shelf.bytes, seen.shelf, 32) || now < seen.at || now - seen.at >= seen.delay;
+  }
+  ScanStamp scanning{};
+  char bookProgress[72]{};
+  unsigned shownBook = 0;
   bool titleConsent(bool set = false) {
     uint8_t stamp[32], stored[32];
     if (!storage || !RelayExport::binding(direct.config, stamp)) return false;
@@ -823,6 +866,7 @@ class Radio : public BLECharacteristicCallbacks, public BLESecurityCallbacks, pu
     shareNow = sendBook = false;
     backups.load(prefs, ui, direct.config);
     ui.sharingTitles = titleConsent();
+    loadBooks(ui);
     ui.deliveryOnly = false;
     readNow = false;
     ui.reading = {};
@@ -1244,7 +1288,16 @@ class Radio : public BLECharacteristicCallbacks, public BLESecurityCallbacks, pu
     } else if (stage != Task::Starting && work.expired(now)) result = Task::Expired;
     else if (action == SyncPanel::Action::SignInApprove) {
       result = work.approve(prefs, direct.config, login, now);
-      if (result == Task::Saved) acceptLink(ui);
+      if (result == Task::Saved) {
+        acceptLink(ui);
+        // Only the two-sided hosted sign-in discloses and approves the
+        // owner's initial book choice. A card link never implies consent.
+        BookSettings initial{};
+        if (work.initialBooks != BookMode::Unknown) {
+          initial.consent = work.initialBooks;
+          storeBooks(ui, initial);
+        }
+      }
     }
     if (result != Task::Pending) {
       if (stage == Task::Reviewing) work.packet.reset();
@@ -1257,6 +1310,7 @@ class Radio : public BLECharacteristicCallbacks, public BLESecurityCallbacks, pu
     if (stage == Task::Reviewing && login.phase != Activation::Review) {
       if (Serial) Serial.println("signin phase=review");
       login.review(work.comparison, work.since);
+      login.books = work.initialBooks;
       return true;
     }
     if (stage == Task::Scanning && login.phase == Activation::Joining) {
@@ -1352,6 +1406,7 @@ class Radio : public BLECharacteristicCallbacks, public BLESecurityCallbacks, pu
     if (!ui.relayCard && !ui.relayStored) return;
     ui.relayReady = ui.relayStored ? RelayLink::load(prefs, direct.config) : direct.config.load();
     ui.sharingTitles = ui.relayReady && titleConsent();
+    if (ui.relayReady) loadBooks(ui);
     ui.deliveryOnly = false;
     ui.reading = {};
     if (storage && ui.relayReady) ui.reading.consent = ReadingExchange::consent(prefs, direct.config);
@@ -1368,6 +1423,19 @@ class Radio : public BLECharacteristicCallbacks, public BLESecurityCallbacks, pu
   }
   void relayCommand(SyncPanel& ui, SyncPanel::Action action) {
     using Action = SyncPanel::Action;
+    if (action == Action::SetBookSync) {
+      if (direct.running || direct.manual || fetching || ui.pairing)
+        return relayMessage(ui, "Finish the current sync first.");
+      if (ui.deliveryOnly || !ui.relayReady || !ui.bookSync.remote.valid() ||
+          ui.bookChoice > ui.bookSync.remote.ceiling || ui.bookChoice < BookMode::Off)
+        return relayMessage(ui, "Allow this in Devices in your web library first.");
+      auto choice = ui.bookSync;
+      choice.consent = choice.pending = ui.bookChoice;
+      if (!storeBooks(ui, choice)) return relayMessage(ui, "Could not save. Pause Relay and retry.");
+      sharedRevision = {};
+      if (!ui.relayEnabled() || (!ui.linked && !ui.relayOwnWifi))
+        return relayMessage(ui, "Saved here. Check now on Wi-Fi to update Relay.");
+    }
     if (action == Action::ToggleArticles || action == Action::TogglePlaces) {
       if (ui.deliveryOnly) return relayMessage(ui, "This link receives files only.");
       if (direct.running || direct.manual || fetching || ui.pairing)
@@ -1410,6 +1478,8 @@ class Radio : public BLECharacteristicCallbacks, public BLESecurityCallbacks, pu
     if (action == Action::RelayPause || action == Action::RelayForget) {
       const bool remove = action == Action::RelayForget;
       if (remove && direct.running) return relayMessage(ui, "Pause Relay and wait for it to stop first.");
+      if (remove && storage && prefs.isKey("book-mode") && !prefs.remove("book-mode"))
+        return relayMessage(ui, "Cannot clear book sync. Pause Relay.");
       if (remove && storage && !ReadingExchange::clear(prefs))
         return relayMessage(ui, "Cannot clear reading settings. Pause Relay.");
       if (remove && storage && !backups.clear(prefs, ui))
@@ -1432,6 +1502,7 @@ class Radio : public BLECharacteristicCallbacks, public BLESecurityCallbacks, pu
       ui.catalogue.reset();
       ui.showCatalogue = wantCatalogue = wantTitle = false;
       ui.sharingTitles = false;
+      ui.bookSync = {};
       ui.reading = {};
       if (storage && prefs.isKey("reader-list")) prefs.remove("reader-list");
       direct.config = {};
@@ -1477,6 +1548,13 @@ class Radio : public BLECharacteristicCallbacks, public BLESecurityCallbacks, pu
     direct.joinBudget = RelayPull::joinLimit(direct.manual, ui.nearby && ui.plan.mode() == 'W');
     const bool manual = direct.manual;
     bool ready = direct.begin(skipRelay);
+    shownBook = 0;
+    direct.booksMode = ui.bookSync;
+    direct.legacyTitles = ui.sharingTitles && titleConsent();
+    const bool modern = ui.bookSync.remote.revision || ui.bookSync.pending != BookMode::Unknown;
+    const bool allowBook = !modern || ui.bookSync.effective() >= BookMode::Selected;
+    const bool mayShare = ui.bookSync.consent >= BookMode::Titles || (!modern && direct.legacyTitles);
+    if (modern && (shareNow || (sendBook && !allowBook))) ready = false;
     const bool explicitReading = manual && readNow;
     if (ready && !ui.deliveryOnly && !skipRelay && storage && ui.reading.consent &&
         (explicitReading || (!wantCatalogue && !wantTitle && !shareNow && !sendBook)) &&
@@ -1501,14 +1579,22 @@ class Radio : public BLECharacteristicCallbacks, public BLESecurityCallbacks, pu
     } else if (ready && manual && sendBook) {
       direct.explicitShare = true;
       ready = direct.outgoing.prepareBook(ui.backupPath, ui.backupTitle);
-    } else if (ready && !ui.deliveryOnly && !skipRelay && !shareNow && ui.backups.count &&
+    } else if (ready && !ui.deliveryOnly && !skipRelay && !shareNow && allowBook && ui.backups.count &&
                backups.prepare(prefs, ui, direct.config, direct.outgoing)) {
       // RelayPull checks incoming deliveries before sending a queued backup.
-    } else if (ready && !ui.deliveryOnly && !skipRelay && ui.sharingTitles && ui.books && titleConsent()) {
+    } else if (ready && !ui.deliveryOnly && !skipRelay && mayShare && ui.books) {
       direct.explicitShare = shareNow;
       const bool prepared = (shareNow || ui.books->count()) && direct.outgoing.prepareList(*ui.books, direct.config);
       if (!prepared && shareNow) ready = false;
-      if (!manual && prepared && direct.outgoing.revision.matches(sharedRevision))
+      const bool unchanged = prepared && direct.outgoing.revision.matches(sharedRevision);
+      if (!shareNow && ui.bookSync.consent == BookMode::All && !ui.books->incomplete() &&
+          ui.books->count() <= 500 && ui.books->count() && (manual || scanDue(utc()))) {
+        scanning = {};
+        if (prepared) memcpy(scanning.shelf, direct.outgoing.revision.bytes, 32);
+        direct.mirror.total = ui.books->count();
+        direct.mirror.manual = manual;
+      }
+      if (!manual && unchanged)
         direct.outgoing.close();
     } else if (shareNow)
       ready = false;
@@ -1534,6 +1620,16 @@ class Radio : public BLECharacteristicCallbacks, public BLESecurityCallbacks, pu
       // No home-screen refreshes for background progress. Throttle full
       // e-ink updates so fast transfers do not wait on a series of paints.
       const auto step = direct.step.load();
+      auto book = direct.mirror.current.load();
+      if (!cancelPull && step == RelayPull::Step::Mirror && book && book != shownBook &&
+          millis() - progressAt >= 2000) {
+        shownBook = book;
+        progressShown = step;
+        progressAt = millis();
+        snprintf(bookProgress, sizeof(bookProgress), "Checking book %u of %u…", book, direct.mirror.total);
+        relayMessage(ui, bookProgress);
+        return ui.downloadsVisible;
+      }
       if (!cancelPull && step != progressShown && millis() - progressAt >= 1500) {
         progressShown = step;
         progressAt = millis();
@@ -1544,6 +1640,11 @@ class Radio : public BLECharacteristicCallbacks, public BLESecurityCallbacks, pu
     }
     if (!cancelPull) lastMissedWifi = direct.step.load() == RelayPull::Step::Wifi ? utc() : 0;
     if (direct.sentList && !cancelPull) sharedRevision = direct.outgoing.revision;
+    if (direct.mirror.started && !cancelPull && status == 204 && storage) {
+      scanning.at = utc();
+      scanning.delay = direct.mirror.passEnded ? 21600u : 900u;
+      if (scanning.at) prefs.putBytes("book-check", &scanning, sizeof(scanning));
+    }
     if (!cancelPull && direct.browsing && status == 200 && direct.list.count) {
       ui.catalogue = std::move(direct.list);
       direct.list.reset();
@@ -1555,6 +1656,15 @@ class Radio : public BLECharacteristicCallbacks, public BLESecurityCallbacks, pu
     const bool readingRequested = direct.reading && direct.reading->manual;
     const char* result = direct.finish(status, &ui.reading);
     ui.deliveryOnly = direct.deliveryOnly;
+    if (!ui.deliveryOnly && direct.observed.valid()) {
+      auto next = ui.bookSync;
+      next.observe(direct.observed, direct.applied);
+      if (next.remote.revision != ui.bookSync.remote.revision || next.remote.mode != ui.bookSync.remote.mode ||
+          next.pending != ui.bookSync.pending || next.consent != ui.bookSync.consent) {
+        if (!storeBooks(ui, next)) result = "Could not save book settings. Check now.";
+        if (!direct.sentList) sharedRevision = {};
+      }
+    }
     if (backup) result = backup;
     if(ui.showCatalogue)result="Choose a book in Relay.";
     ui.relayBusy = false;
@@ -1869,7 +1979,7 @@ class Radio : public BLECharacteristicCallbacks, public BLESecurityCallbacks, pu
       return true;
     }
     if (action == Action::RelayPause || action == Action::RelayForget || action == Action::RelayNow ||
-        action == Action::RelayNext || action == Action::ShareTitles || action == Action::StopTitles ||
+        action == Action::RelayNext || action == Action::SetBookSync || action == Action::ShareTitles || action == Action::StopTitles ||
         action == Action::QueueBook || action == Action::DropBackup || action == Action::ClearBackups ||
         action == Action::BackupBook || action == Action::BrowseRelay || action == Action::ChooseRelay) {
       relayCommand(ui, action);
