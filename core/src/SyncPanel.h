@@ -158,8 +158,21 @@ struct SyncPanel {
     wifi.open(menu);
   }
   void key(Key k) {
+    if (wifi.view == WifiPanel::Phone) {
+      if (k == Key::Back) {
+        pairAfterFetch = false;
+        if (pairing) action = Action::Stop;
+        else wifi.view = WifiPanel::Detail;
+      } else if (k == Key::Open && pairing && phase == Phase::Failed) action = Action::Retry;
+      return;
+    }
     if (wifi.showing()) {
+      if (wifi.view == WifiPanel::Result && pairing) {
+        if (k != Key::Back && k != Key::Open) return;
+        action = Action::Stop;
+      }
       wifi.key(k);
+      if (wifi.view == WifiPanel::Phone) action = Action::Pair;
       if (!wifi.showing() && wifi.fromMenu) visible = false;
       return;
     }
@@ -324,7 +337,21 @@ struct SyncPanel {
     c.hints(failed ? "Retry" : nullptr, "Cancel", nullptr, nullptr);
   }
   void paint(Canvas& c) const {
-    if (wifi.showing()) return wifi.paint(c);
+    if (wifi.view == WifiPanel::Phone) {
+      if (!pairing || phase == Phase::Waiting || phase == Phase::Ready) {
+        pageTitle(c, "Use phone");
+        c.text(24, 206, 27, wifi.input.ssid, 432, 3, true);
+        c.text(24, 337, 25, pairing && phase == Phase::Ready ? "Phone connected" : "Open Folio on Android", 432, 2, true);
+        c.text(24, 414, 22, pairing && phase == Phase::Ready
+                 ? "In Wi-Fi & clock, check the name and type the password or import a Wi-Fi QR image."
+                 : "Choose Reader, then Connect or Reconnect. Keep this screen open.", 432, 5);
+        c.rule(567);
+        c.text(24, 617, 20, "The Classic will test this network before saving it. Your other networks stay saved.", 432, 4);
+        c.hints(nullptr, "Cancel", nullptr, nullptr);
+        return;
+      }
+      // The existing passkey and comparison screens take priority.
+    } else if (wifi.showing()) return wifi.paint(c);
     if (relayReview.pending) {
       pageTitle(c, "Link Folio Relay?");
       c.text(24, 197, 22, "Check this server matches Folio.", 432, 2, true);

@@ -106,29 +106,82 @@ static void wifiTests() {
   assert(!saved.replace(prefs, changed) && saved.count == 1);
   prefs.full = false;
   assert(saved.replace(prefs, changed) && !saved.count && prefs.bytes.empty());
-  // Cover every printable password character. Pressing Back must discard
-  // the draft. The side keys can reach Join without entering a character.
+  const char request[] = R"({"ssid":"Mobile","password":"test-1234","token":"keep"})";
+  NetworkKey sent{};
+  auto bytes = reinterpret_cast<const uint8_t*>(request);
+  assert(!sent.parse(bytes, strlen(request)));
+  assert(sent.parse(bytes, strlen(request), old.token) && !strcmp(sent.token, old.token));
+  WifiEntry target;
+  assert(!target.fromPhone(sent, "mobile") && !target.fromPhone(sent, ""));
+  assert(target.fromPhone(sent, "Mobile") && !strcmp(target.password, "test-1234"));
+  assert(sent.parse(bytes, strlen(request), "books") && sent.booksOnly());
+  assert(changed.provision(old) && saved.replace(prefs, changed));
+  const auto beforeTest = prefs.bytes;
+  assert(!saved.saveTested(prefs, target, "Mobile", true, false));  // bad password
+  assert(!saved.saveTested(prefs, target, "Mobile", false, true));  // disconnect/cancel
+  assert(!saved.saveTested(prefs, target, "Other", true, true));
+  prefs.full = true;
+  assert(!saved.saveTested(prefs, target, "Mobile", true, true));
+  assert(prefs.bytes == beforeTest && saved.count == 1);
+  prefs.full = false;
+  assert(saved.saveTested(prefs, target, "Mobile", true, true));
+  assert(reload.load(prefs) && reload.count == 2 && reload.index("Mobile") == 0 &&
+         !strcmp(reload.token, old.token) && reload.index("Apartment") == 1);
+  // Reach every printable character using the same controls as on the Classic.
   WifiPanel kb;
   kb.view = WifiPanel::Typing;
+  auto& pad = kb.keyboard;
   bool reachable[127]{};
-  for (int i = 0; i < 95; ++i) {
-    kb.cursor = i;
-    kb.key(Key::Open);
+  auto check = [&]() {
     auto ch = unsigned(kb.input.password[0]);
     assert(ch >= 32 && ch < 127 && !reachable[ch]);
     reachable[ch] = true;
-    kb.cursor = 97;
-    kb.key(Key::Open);
+    kb.key(Key::Back);
     assert(!kb.input.password[0]);
+  };
+  for (int layout = 0; layout < 3; ++layout) {
+    if (layout == 1) {
+      kb.key(Key::Up);
+      kb.key(Key::Up);
+      assert(pad.mode == WifiKeyboard::Caps);
+    }
+    if (layout == 2) {
+      kb.key(Key::Up);
+      assert(pad.mode == WifiKeyboard::Lower);
+      kb.key(Key::Down);
+      assert(pad.numbers);
+    }
+    for (int r = 0; r < pad.rows(); ++r) {
+      for (int i = 0; pad.group(r)[i]; ++i) {
+        kb.key(Key::Open);
+        for (int m = 0; m < i; ++m) kb.key(Key::Right);
+        kb.key(Key::Open);
+        check();
+      }
+      kb.key(Key::Right);
+    }
+    if (!layout) {
+      kb.key(Key::Open);
+      check();
+    }
+    for (int i = 0; i < 3; ++i) kb.key(Key::Right);
   }
-  kb.cursor = 0;
+  for (int ch = 32; ch < 127; ++ch) assert(reachable[ch]);
+  kb.key(Key::Down);
+  kb.key(Key::Open);
   kb.key(Key::Up);
   kb.key(Key::Open);
+  assert(!strcmp(kb.input.password, "A") && pad.mode == WifiKeyboard::Lower);
+  kb.key(Key::Left);
+  kb.key(Key::Open);
   assert(kb.view == WifiPanel::Typing);
-  kb.key(Key::Down);
-  for (int i = 0; i < 80; ++i) kb.key(Key::Open);
+  kb.key(Key::Right);
+  for (int i = 0; i < 140; ++i) kb.key(Key::Open);
   assert(strlen(kb.input.password) == 63);
-  kb.key(Key::Back);
+  if (pad.picking) kb.key(Key::Back);
+  kb.key(Key::Left);
+  kb.key(Key::Left);
+  kb.key(Key::Open);
   assert(kb.view == WifiPanel::Detail);
   for (auto b : kb.input.password) assert(!b);
   kb.open(true);

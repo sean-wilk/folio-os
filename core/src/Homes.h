@@ -610,7 +610,7 @@ class Homes {
       return;
     }
     if (daily.sync.visible) {
-      const bool done = daily.sync.pairing && !daily.sync.relaySetup && !daily.sync.updates && !daily.sync.relayReview.pending &&
+      const bool done = daily.sync.pairing && !daily.sync.wifi.showing() && !daily.sync.relaySetup && !daily.sync.updates && !daily.sync.relayReview.pending &&
                         daily.sync.phase == SyncPanel::Phase::Ready && k == Key::Back;
       daily.sync.key(k);
       if (done) page = section = Page::Read;

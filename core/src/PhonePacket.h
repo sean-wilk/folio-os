@@ -15,7 +15,7 @@ struct NetworkKey {
       if (password[i] < 32 || password[i] > 126) return false;
     return true;
   }
-  bool parse(const uint8_t* bytes, size_t len) {
+  bool parse(const uint8_t* bytes, size_t len, const char* existingFeed = nullptr) {
     folio::Packet packet;
     if (!packet.parse(reinterpret_cast<const char*>(bytes), len)) return false;
     auto root = packet.root();
@@ -27,8 +27,13 @@ struct NetworkKey {
       memcpy(field, value.c_str(), value.size() + 1);
       return true;
     };
-    return root.size() == 3 && copy("ssid", ssid) && copy("password", password) && copy("token", token) &&
-           valid();
+    if (root.size() != 3 || !copy("ssid", ssid) || !copy("password", password) || !copy("token", token))
+      return false;
+    if (existingFeed && !strcmp(token, "keep")) {
+      if (strnlen(existingFeed, sizeof(token)) >= sizeof(token)) return false;
+      strcpy(token, existingFeed);
+    }
+    return valid();
   }
 };
 // ATT's minimum payload is 20 bytes. Writes are ordered, with a response for
