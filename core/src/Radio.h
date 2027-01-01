@@ -161,7 +161,33 @@ class Radio : public BLECharacteristicCallbacks, public BLESecurityCallbacks, pu
     *dst = 0;
     if (WallClock::local(t, wall.zone, local)) strftime(dst, n, date ? "%d %b  %H:%M" : "%H:%M", &local);
   }
+  struct Checked {
+    uint8_t binding[32]{};
+    uint32_t relay = 0, places = 0;
+  } checked;
+  void checkTimes(SyncPanel& ui) {
+    stamp(ui.relayChecked, sizeof(ui.relayChecked), checked.relay, true);
+    stamp(ui.reading.checked, sizeof(ui.reading.checked), checked.places, true);
+  }
+  void loadChecks(SyncPanel& ui) {
+    Checked stored;
+    checked = {};
+    if (storage && ui.relayReady && RelayExport::binding(direct.config, checked.binding) &&
+        prefs.getBytesLength("relay-checks") == sizeof(stored) &&
+        prefs.getBytes("relay-checks", &stored, sizeof(stored)) == sizeof(stored) &&
+        !memcmp(stored.binding, checked.binding, sizeof(stored.binding))) checked = stored;
+    checkTimes(ui);
+  }
+  void saveCheck(SyncPanel& ui, bool places) {
+    auto now = utc();
+    if (!storage || !now || !ui.relayReady) return;
+    checked.relay = now;
+    if (places) checked.places = now;
+    checkTimes(ui);
+    prefs.putBytes("relay-checks", &checked, sizeof(checked));
+  }
   void labels(SyncPanel& ui) {
+    checkTimes(ui);
     stamp(ui.last, sizeof(ui.last), lastSaved, true);
     stamp(ui.expiry, sizeof(ui.expiry), ui.plan.until);
     stamp(ui.nextCheck, sizeof(ui.nextCheck), ui.plan.next);
@@ -876,6 +902,7 @@ class Radio : public BLECharacteristicCallbacks, public BLESecurityCallbacks, pu
     ui.reading.consent = ReadingExchange::consent(prefs, direct.config);
     skipRelay = ui.relayCanSkip = ui.relayOwnWifi = ui.relaySuspended = false;
     ui.relayReady = ui.relayStored = true;
+    loadChecks(ui);
     ui.relayResult = nullptr;
   }
   bool pairing(SyncPanel& ui, DayTransfer& transfer, SyncPanel::Action action) {
@@ -1413,12 +1440,17 @@ class Radio : public BLECharacteristicCallbacks, public BLESecurityCallbacks, pu
     ui.relayCard = Storage.exists(RelayConfig::Path);
     ui.relayStored = storage && RelayLink::active(prefs);
     ui.relayPaused = !storage || RelayLink::paused(prefs);
-    if (!ui.relayCard && !ui.relayStored) return;
+    if (!ui.relayCard && !ui.relayStored) {
+      checked = {};
+      checkTimes(ui);
+      return;
+    }
     ui.relayReady = ui.relayStored ? RelayLink::load(prefs, direct.config) : direct.config.load();
     ui.sharingTitles = ui.relayReady && titleConsent();
     if (ui.relayReady) loadBooks(ui);
     ui.deliveryOnly = false;
     ui.reading = {};
+    loadChecks(ui);
     if (storage && ui.relayReady) ui.reading.consent = ReadingExchange::consent(prefs, direct.config);
     if (storage && ui.relayReady) backups.load(prefs, ui, direct.config);
     ui.relayOwnWifi = ui.relayReady && direct.config.wifi.valid();
@@ -1429,7 +1461,8 @@ class Radio : public BLECharacteristicCallbacks, public BLESecurityCallbacks, pu
                                                         : "Check /Folio/relay.json on the card.")
                      : ui.relayPaused ? "Relay paused. Resume in Reading tools."
                      : !ui.linked && !ui.relayOwnWifi ? "Set up Wi-Fi for Relay."
-                                                      : "Relay ready. Use Sync selected items.");
+                     : ui.plan.automatic ? "Ready. Checks for deliveries on wake."
+                                         : "Automatic updates off. Select Check now.");
   }
   void relayCommand(SyncPanel& ui, SyncPanel::Action action) {
     using Action = SyncPanel::Action;
@@ -1458,7 +1491,7 @@ class Radio : public BLECharacteristicCallbacks, public BLESecurityCallbacks, pu
       if (!(ui.reading.consent & ReadingState::Progress)) ui.reading.conflict = {};
       ui.reading.result = !changed || requested != ui.reading.consent
                               ? "Change failed. Pause Relay and retry."
-                          : requested & bit ? "Allow this in your web library, then sync."
+                          : requested & bit ? "On here. Allow in Devices on the web, then choose Sync now."
                                             : "Off here. Clear the shared copy on the web.";
       return relayMessage(ui, ui.reading.result);
     }
@@ -1566,8 +1599,8 @@ class Radio : public BLECharacteristicCallbacks, public BLESecurityCallbacks, pu
     const bool mayShare = ui.bookSync.consent >= BookMode::Titles || (!modern && direct.legacyTitles);
     if (modern && (shareNow || (sendBook && !allowBook))) ready = false;
     const bool explicitReading = manual && readNow;
-    if (ready && !ui.deliveryOnly && !skipRelay && storage && ui.reading.consent &&
-        (explicitReading || (!wantCatalogue && !wantTitle && !shareNow && !sendBook)) &&
+    if (ready && !ui.deliveryOnly && storage && ui.reading.consent &&
+        (explicitReading || (!wantCatalogue && !shareNow && !sendBook)) &&
         ui.reading.consent == ReadingExchange::consent(prefs, direct.config)) {
       direct.reading.reset(new (std::nothrow) ReadingExchange);
       if (direct.reading &&
@@ -1664,6 +1697,8 @@ class Radio : public BLECharacteristicCallbacks, public BLESecurityCallbacks, pu
     if (!direct.explicitShare && direct.outgoing.backup && direct.step == RelayPull::Step::Share)
       backup = backups.finish(prefs, ui, status, direct.outgoing.changed);
     const bool readingRequested = direct.reading && direct.reading->manual;
+    if (!cancelPull && (status == 204 || status == 201))
+      saveCheck(ui, direct.reading && direct.reading->placesChecked());
     const char* result = direct.finish(status, &ui.reading);
     ui.deliveryOnly = direct.deliveryOnly;
     if (!ui.deliveryOnly && direct.observed.valid()) {
@@ -1683,6 +1718,10 @@ class Radio : public BLECharacteristicCallbacks, public BLESecurityCallbacks, pu
     relayMessage(ui, cancelPull && !direct.saved() ? "Relay stopped." : result);
     if (readingRequested) ui.reading.result = ui.relayResult;
     fetching = false;
+    if (direct.archive.moved) {
+      queue->scan = true;
+      sharedRevision = {};
+    }
     if (direct.saved()) {
       if (direct.book()) ui.relayBook = queue->scan = true;
       else ui.relayArticle = true;
@@ -1693,7 +1732,7 @@ class Radio : public BLECharacteristicCallbacks, public BLESecurityCallbacks, pu
       if (ui.visible && !pair(ui)) ui.message = "Bluetooth unavailable. Try waking again.";
       return ui.visible;
     }
-    return ui.downloadsVisible || (direct.saved() && home);
+    return ui.downloadsVisible || ((direct.saved() || direct.archive.moved) && home);
   }
   void start(SyncPanel& ui) {
     if (ui.linked && (!HasDayFeed || network.booksOnly())) {

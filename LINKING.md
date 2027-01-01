@@ -79,10 +79,14 @@ For self-hosting or an older build, open your own library over HTTPS. The hosted
 
 In your web library, open **Devices → your main reader → All books → Save book sync**. On an existing link choose **Menu → Folio Relay → Check now**, then **Book sync → All books → Confirm**. A new main reader linked by QR offers this choice during sign-in. No need to replace an existing link. For individual copies choose **Selected books** and use **Choose a book** on the reader.
 
+In 1.6, once Devices shows **Confirmed on reader**, add a new EPUB to Relay from the web library or Android. Leave **On wake** enabled and wake the main Classic on saved Wi-Fi. Each eligible check fetches one waiting delivery. Use **Cloud only** to skip sending that book. For an older title or another reader, open the title in Library and choose the destination.
+
 See [book sync and its limits](core/MOBILE-LIBRARY.md#keep-books-in-relay) for downloads, background checks and how deletions work.
 
 ## Check one reading place
 
 In the hosted library, open **Devices → your main reader → Articles and reading progress** and allow reading progress. On the primary Classic turn a page in a book, then go Back to save your place. In **Menu → Folio Relay → Reading sync**, enable **Reading places** and choose **Sync now**.
+
+Open the same EPUB in the 1.6 web library and choose **Continue reading**. To read on Android, use a library link with downloads and **Sync reading places both ways** enabled. Replacing the phone link leaves the Classic link in place. After saving progress on another screen, close the book on the Classic and run **Sync now** to compare places immediately.
 
 This shares positions for matching editions. Article titles are a separate choice. See [reading sync and conflicts](core/MOBILE-LIBRARY.md) for what happens if you read on two devices before syncing.

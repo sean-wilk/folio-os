@@ -1,6 +1,7 @@
 #pragma once
 #include "BookSync.h"
 #include "RelayMirror.h"
+#include "RelayArchive.h"
 #include "RelayCatalogue.h"
 #include "ReadingExchange.h"
 #include <atomic>
@@ -18,6 +19,7 @@ struct RelayResponse {
   bool deliveryOnly = false;
   BookPolicy policy{};
   bool legacyBooks = false;
+  unsigned removed = 0;
   template <class Read>
   int headers(Read read) {
     char line[512];
@@ -57,6 +59,12 @@ struct RelayResponse {
           const char* role = colon + 1 + strspn(colon + 1, " \t");
           if (!strcasecmp(role, "delivery")) deliveryOnly = true;
         }
+        if (!strncasecmp(line, "X-Folio-Removals:", 17)) {
+          const char* v = colon + 1 + strspn(colon + 1, " \t");
+          if (removed || !*v || strlen(v) > 3 || strspn(v, "0123456789") != strlen(v)) return 0;
+          removed = unsigned(atoi(v));
+          if (!removed || removed > 500) return 0;
+        }
         if (!strncasecmp(line, "X-Folio-Book-Legacy:", 20)) {
           if (legacyBooks || strcmp(colon + 1 + strspn(colon + 1, " \t"), "1")) return 0;
           legacyBooks = true;
@@ -83,6 +91,7 @@ class RelayPull {
   HalFile file;
   bool opened = false;
   RelayItem item;
+  RelayItem::BookPath published{};
   bool offered = false;
   char after[33]{};
 
@@ -90,6 +99,7 @@ class RelayPull {
   // The foreground reads only this stage until the Wi-Fi task has finished.
   RelayExport outgoing;
   RelayMirror mirror;
+  RelayArchive archive;
   BookSettings booksMode{};
   BookPolicy observed{};
   bool applied = false, legacyTitles = true, changedElsewhere = false;
@@ -169,9 +179,11 @@ class RelayPull {
     if (running || (skip && !canSkip)) return false;
     sentList = explicitShare = false;
     mirror.reset();
+    archive.clear();
     booksMode = {};
     observed = {};
     readingCode = -1;
+    *published = 0;
     applied = changedElsewhere = false;
     legacyTitles = true;
     reading.reset();
@@ -195,12 +207,17 @@ class RelayPull {
     opened = false;
   }
   void poll(const Library* books) {
+    archive.poll(config, books, block.get());
     mirror.poll(books);
     if (reading) reading->poll();
     if (outgoing.active) outgoing.poll();
     const auto n = pending.load();
     if (n == Commit) {
-      pending = opened && file.close() && item.publish(config, books) ? Saved : Failed;
+      bool created = false;
+      const bool committed = opened && file.close() && item.publish(config, books, &published, &created);
+      if (committed && !item.article && !deliveryOnly)
+        archive.issue = !RelayArchive::record(config, item.id, item.digest, published, created);
+      pending = committed ? Saved : Failed;
     } else if (n && n <= RelayItem::Block) {
       if (!opened) opened = file.open(RelayItem::Stage, true);
       pending = opened && file.write(block.get(), n) == n ? 0 : Failed;
@@ -228,9 +245,12 @@ class RelayPull {
       deliveryOnly |= reading->deliveryOnly;
       if (message && ui) ui->result = message;
       reading.reset();
-      if (message && step == Step::Reading && code != 401 && code != 402 &&
+      if (message && !archive.moved && !archive.issue && !saved() && step == Step::Reading && code != 401 && code != 402 &&
           !changedElsewhere && !(observed.revision && observed.mode > booksMode.consent)) return message;
     }
+    if (archive.moved) return "Removed from Books. Copy in /Folio/Removed.";
+    if (archive.issue && code == 204) return saved() ? "Saved. Could not mark this copy for removal." :
+                                                      "Check card. A removed book may still be here.";
     if (!noted) return "Book saved. Check card space for sync history.";
     if (deliveryOnly && !saved() && code == 204 && !*after)
       return "No deliveries. This link receives files only.";
@@ -254,6 +274,11 @@ class RelayPull {
     if (code == 409 && step == Step::Mirror) return "Library changed. Check now to compare again.";
     if (code == 409)
       return saved() ? "Saved on card. Relay queue changed. Sync again." : "Relay queue changed. Sync again.";
+    if (saved() && code == 204 && book() && readingCode >= 0) {
+      if (ui && ui->conflict.kind) return "Book saved. Review places in Reading sync.";
+      if (readingCode != 204) return "Book saved. Check Reading sync for your place.";
+      return "Book saved. Reading place checked.";
+    }
     if (saved())
       return code != 204 ? "Saved. Relay receipt pending until next sync."
              : book()    ? "Relay saved a book. Open Read > Books."
@@ -403,6 +428,17 @@ class RelayPull {
             reading->deliveryOnly || (readingCode != 403 && readingCode != 409))) return readingCode;
         keep = false;
       }
+      if (fresh && selected && next.removed && !deliveryOnly) {
+        RelayResponse changes;
+        reuse = keep;
+        const int status = request("/v1/reader/removals", false, changes);
+        if (status != 200 || changes.length != next.removed * 128 || !archive.receive(link, changes.length)) {
+          archive.issue = true;
+          return 0;
+        }
+        if (archive.moved) return 204;  // Re-index before another backup scan.
+        keep = false;
+      }
       if (fresh && next.policy.mode == BookMode::All && mirror.total) {
         step = Step::Mirror;
         RelayResponse shelf;
@@ -443,7 +479,15 @@ class RelayPull {
     if (!handoff(nullptr, Commit)) return 0;
     step = Step::Receipt;
     strcat(path, "/ack");
-    return request(path, true, receipt);
+    const int acknowledged = request(path, true, receipt);
+    // The durable delivery and its ACK stand even if the optional bookmark
+    // comparison fails. The newly saved path may not be indexed until finish().
+    if (acknowledged == 204 && !deliveryOnly && !receipt.deliveryOnly && book() &&
+        reading && reading->incoming(published, item.digest, item.bytes)) {
+      step = Step::Reading;
+      readingCode = reading->sync<RelayResponse>(link, config, false);
+    }
+    return acknowledged;
   }
 };
 

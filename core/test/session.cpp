@@ -48,7 +48,8 @@ static Pixels frame(const char* name = nullptr, bool sleep = false) {
   assert(std::count_if(bytes.begin(), bytes.end(), [](uint8_t x) { return x != 255; }) > 200);
   if (sleep)
     assert(hasMark(bytes, 192, 259, 4));
-  else if (session.library.current() && !(name && (!strcmp(name, "chapters") || !strcmp(name, "book-menu"))))
+  else if (session.library.current() && !(name && (!strcmp(name, "chapters") || !strcmp(name, "book-menu") ||
+                                               !strcmp(name, "book-remove"))))
     assert(!hasMark(bytes));
   else
     assert(hasMark(bytes));
@@ -1951,6 +1952,19 @@ int main(int argc, char** argv) {
         assert(!library.jump(9999) && current->position().spine == 1);
         assert(library.jump(0) && current->position() == start);
       }
+      // A stray Select cannot remove the current book. Confirming once
+      // explicitly removes only this card file and returns to Books.
+      auto removeMenu = [&]() {
+        session.key(K::Open);
+        session.key(K::Left);
+        session.key(K::Left);
+        session.key(K::Open);
+      };
+      removeMenu();
+      frame("book-remove");
+      session.key(K::Open);
+      session.key(K::Back);
+      assert(library.current() && Storage.exists(path));
       auto size = library.current()->position().size;
       session.key(K::Open);
       session.key(K::Open);
@@ -2373,6 +2387,26 @@ int main(int argc, char** argv) {
       session.key(K::Open);
       assert(!session.homes.inTools());
       frame("reader-style");
+      {
+        Session disposable;
+        fs::copy_file(Storage.mount + path, Storage.mount + "/temporary.epub");
+        disposable.library.add("/temporary.epub");
+        assert(disposable.begin(font.data(), font.size(), true));
+        disposable.key(K::Right);
+        disposable.key(K::Right);
+        disposable.key(K::Open);
+        disposable.key(K::Open);
+        assert(disposable.library.current());
+        disposable.key(K::Open);
+        disposable.key(K::Left);
+        disposable.key(K::Left);
+        disposable.key(K::Open);
+        disposable.key(K::Right);
+        disposable.key(K::Open);
+        assert(!disposable.library.current() && !disposable.library.count() &&
+               !Storage.exists("/temporary.epub") && Storage.exists(path));
+      }
+
       session.key(K::Back);
       panel.plan.automatic = 1;
       session.key(K::Left);

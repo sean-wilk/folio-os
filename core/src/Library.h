@@ -2,6 +2,7 @@
 #include "BookFile.h"
 #if FOLIO_DAILY
 #include "BookCover.h"
+#include "CardSnapshot.h"
 #include "BookOrder.h"
 #include "BookView.h"
 #include "ReadingState.h"
@@ -142,12 +143,37 @@ class Library {
   bool reflow(fb::FontChain& fallback, int size) {
     if (!reader) return false;
     auto before = reader->position();
-    if (reader->format(custom ? *custom : fallback, size, leading) == Status::Ok) return true;
-    if (reader->format(fallback, before.size, 118) != Status::Ok) fail("Could not reflow this book.");
-    return false;
+    const bool ok = reader->format(custom ? *custom : fallback, size, leading) == Status::Ok;
+    if (!ok && reader->format(fallback, before.size, 118) != Status::Ok) {
+      fail("Could not reflow this book.");
+      return false;
+    }
+#if FOLIO_DAILY
+    // An imported position can sit halfway through a page. Changing fonts
+    // must not turn the old page boundary into a new position on other devices.
+    if (before == resumedPage) {
+      reader->seekChar(resumedOffset);
+      resumedPage = reader->position();
+    }
+#endif
+    return ok;
   }
+#if FOLIO_DAILY
+  static void clearDelivery(const char* path) {
+    const size_t n = strlen(path);
+    if (n < 28 || strncmp(path, "/Books/", 7)) return;
+    const char* end = path + n - 20;
+    if (strncmp(end, " - ", 3) || strspn(end + 3, "0123456789abcdef") != 12 || strcmp(end + 15, ".epub")) return;
+    char name[64];
+    snprintf(name, sizeof(name), "/Folio/managed-%.12s.bin", end + 3);
+    if (Storage.exists(name)) CardSnapshot{nullptr, name, nullptr, 0}.removeStage();
+  }
+#endif
   bool erase(int i) {
     if (reader || i < 0 || i >= total) return false;
+#if FOLIO_DAILY
+    clearDelivery(books[i].path);
+#endif
 #ifdef ARDUINO
     if (!SdMan.remove(books[i].path)) return false;
 #else
