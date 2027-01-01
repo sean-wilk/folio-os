@@ -46,7 +46,7 @@ function version(value, current = false) {
 
 // Validate the ESP32-S3 application framing used by core/build.py. This does
 // not establish bootability, hardware identity or the bootloader's policy.
-function appLength(bytes) {
+export function appLength(bytes) {
   check(bytes[0] === 0xe9 && bytes[1] > 0 && bytes[1] <= 16 && bytes[23] === 1 &&
     bytes.readUInt16LE(12) === 9, 'Expected an ESP32-S3 image with appended digest')
   let pos = 24, checksum = 0xef

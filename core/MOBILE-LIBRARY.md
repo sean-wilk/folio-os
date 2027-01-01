@@ -1,6 +1,6 @@
-# Classic 1.5.7-public-dev
+# Classic 1.6.0-public-dev
 
-Read and Today stay available offline. This build targets the X4 Classic only. Keep the application image separate from all boot and factory data. [The update preflight](RELEASE-PREFLIGHT.md) is an offline operator check. There is no OTA write path.
+Read and Today stay available offline. This build targets the X4 Classic only. Keep the application image separate from all boot and factory data. [The update preflight](RELEASE-PREFLIGHT.md) is an offline operator check. Standard builds have no OTA write path. See the [separate wireless update lab](ota/README.md).
 
 ## Keep books in Relay
 

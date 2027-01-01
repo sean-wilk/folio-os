@@ -1480,6 +1480,40 @@ static void homesTest(const std::vector<uint8_t>& font, const std::vector<uint8_
   assert(personalised.showingToday() && personalised.daily.pins.list.count == 1);
   sequence({K::Back, K::Right, K::Open});
   frame("settings");
+  press(K::Up);
+  assert(session.daily.software.active());
+  frame("software-update");
+  press(K::Open);
+#if FOLIO_AB_LAB
+  using View = core::SoftwareUpdate::View;
+  auto& software = session.daily.software;
+  assert(software.view == View::Checking);
+  frame("update-check");
+  strcpy(software.release.version, "1.6.1");
+  software.release.bytes = 3183248;
+  software.finish(ota::Result::Available);
+  assert(software.view == View::Offer);
+  frame("update-offer");
+  press(K::Open);
+  assert(software.view == View::Confirm && !software.work());
+  frame("update-review");
+  press(K::Back);
+  assert(!software.active() && !software.work());
+  press(K::Up);
+  press(K::Open);
+  software.finish(ota::Result::Available);
+  sequence({K::Open,K::Open});
+  assert(software.view == View::Downloading);
+  frame("update-download");
+  software.finish(ota::Result::Power);
+  frame("update-power");
+  software.finish(ota::Result::Invalid);
+  frame("update-rejected");
+#else
+  assert(session.daily.software.view == core::SoftwareUpdate::View::Ready);
+#endif
+  press(K::Back);
+  assert(!session.daily.software.active() && !session.daily.atHome());
   sequence({K::Back, K::Back, K::Up});
   // Hiding Games leaves the Apps tab, and the games stay in Menu.
   assert(session.canReceive() && !session.inLibrary());
@@ -2079,6 +2113,12 @@ int main(int argc, char** argv) {
       session.key(K::Open);
       panel.bookSync.remote = {1, BookMode::All, BookMode::All};
       assert(panel.bookSync.needsReview());
+      session.key(K::Back);
+      panel.relayResult = "Review Book sync to allow this change.";
+      frame("relay-review-needed");
+      assert(panel.action == SyncPanel::Action::None);
+      session.key(K::Right);
+      session.key(K::Open);
       frame("relay-book-sync");
       session.key(K::Open);
       frame("relay-book-confirm");

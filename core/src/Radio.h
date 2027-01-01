@@ -25,6 +25,9 @@
 
 extern "C" const uint8_t _binary_x509_crt_bundle_start[], _binary_x509_crt_bundle_end[];
 
+#if FOLIO_AB_LAB
+#include "OtaTransfer.h"
+#endif
 #include "BookPull.h"
 #include "RelayBackups.h"
 #include "RelayPull.h"
@@ -1115,6 +1118,13 @@ class Radio : public BLECharacteristicCallbacks, public BLESecurityCallbacks, pu
       Serial.printf("relay step=%u wifi=%d http=%d saved=%u elapsed=%lu ms\n",
                     unsigned(r->direct.step.load()), int(WiFi.status()), int(r->status),
                     unsigned(r->direct.saved()), (unsigned long)(millis() - r->relayStart));
+    // A 204 may be an empty inbox, settings acknowledgement or a full pass.
+    // Report aggregates only, on the worker that owns these counters.
+    if (r->direct.running && Serial && r->direct.mirror.started) {
+      const auto& scan = r->direct.mirror;
+      Serial.printf("relay books total=%u uploaded=%u skipped=%u local=%u complete=%u\n",
+                    scan.total, scan.uploaded, scan.skipped, scan.leftLocal, unsigned(scan.complete));
+    }
     r->receivedAt = millis();
     WiFi.disconnect(true, false);
     WiFi.mode(WIFI_OFF);
@@ -1853,6 +1863,17 @@ class Radio : public BLECharacteristicCallbacks, public BLESecurityCallbacks, pu
 
  public:
   WallClock wall;
+#if FOLIO_AB_LAB
+  ota::Result softwareUpdate(SoftwareUpdate& view, SyncPanel& ui, bool transferring,
+                             bool (*power)(), void (*writing)(), const char* identity) {
+    if (fetching || ui.pairing || direct.manual || ui.transferring || ui.backups.checking || transferring ||
+        (relay.active && phase.load() != Phase::Waiting) || (server && server->getConnectedCount()))
+      return ota::Result::Busy;
+    if (relay.active) endNearby();
+    setupOpen = false;
+    return ota::run<DatedClient>(view, network, [] { return ensureTime(); }, power, writing, identity);
+  }
+#endif
   bool downloading() const { return pullingFile || direct.running; }
   bool phoneDownload() const { return pullingFile; }
   void closeStage() {
