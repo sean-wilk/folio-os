@@ -5,15 +5,16 @@
 | Milestone | Status | Release condition |
 | --- | --- | --- |
 | [Python USB installer](README.md#before-connecting-a-reader) | Experimental | Validate the published utility and its recovery flow on a spare Classic. Keep it available for support. |
-| Browser check and backup | Planned first | Confirm compatibility, save and verify a full local backup without writing flash. |
-| Browser install and update | Launch target | Prove installation, repeat upgrades and interrupted-write recovery on real hardware before enabling writes for users. |
+| [Browser check and backup](installer/README.md) | Read-only preview | Validate the USB handshake, two flash reads and a reopened private copy on physical hardware. |
+| [Browser install and update](installer/README.md#qualification) | First install, update and restore simulated | Qualify a factory image, signed releases, repeat upgrades and interrupted-write recovery on a spare Classic before enabling writes for users. |
+| [Android with a USB cable](installer/ANDROID.md) | Feasibility only | Check USB host support, phone power, permissions, serial access and recovery with the same safety checks. |
 | [Wireless firmware updates](core/ota/README.md) | Post-launch research | Prove safe migration and automatic rollback on a spare reader of the same revision. |
 
 ## What the web installer should feel like
 
-Give **Install or update Folio** a public page on getfolio.org. Link to it from **Devices → Classic → Software update** in the web library. Keep **Sync content**, **Update Android** and **Update reader software** separate. Books, articles and reading places can still sync wirelessly on Daily.
+Give **Install or update Folio** a public page on getfolio.org. Link to it from **Devices → Classic → Reader software** in the web library. Keep **Sync content**, **Update Android** and **Update reader software** separate. Books, articles and reading places can still sync wirelessly on Daily.
 
-1. **Connect Classic.** Show the supported model and ask the owner to confirm the label. Explain how to back up and remove the microSD card with the reader off. Ask for a USB data cable and open the browser's port picker on click. If the reader doesn't appear, show the button sequence for download mode and the steps to check the cable.
+1. **Connect my X4 Classic.** Ask the owner to confirm the label, back up and remove the microSD card with the reader off, then plug in a USB data cable. Open the browser's device picker on click. Request download mode once for the selected reader. Show button instructions only if needed. Never ask the owner to pick a firmware file, partition or address.
 2. **Check for updates.** Identify the board and installed edition. Show the installed version, proposed version and release notes. Keep Daily or Paper on upgrades. If current, say so and stop. Offer a separate first-install path only for a recognised factory image. A chip ID alone cannot distinguish the Classic from a Pro.
 3. **Save a recovery copy.** The owner chooses a private folder on their computer. Save two matching reads as one verified 16 MiB backup plus a device-bound record and install plan. Reopen and verify the saved files before enabling a write. Never send the backup or reader identity to a server. The microSD card needs its own backup.
 4. **Update Classic.** Show the exact version change and require a deliberate confirmation. Fetch and verify the complete release before writing. Show progress through writing and verification. Warn the owner to keep the tab open, computer awake and cable connected.

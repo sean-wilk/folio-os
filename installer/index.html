@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; connect-src 'none'">
+  <meta name="referrer" content="no-referrer">
+  <title>Classic USB installer · Folio</title>
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./ENTRY.js"></script>
+</head>
+<body>
+  <header class="bar">
+    <a class="brand" href="https://getfolio.org/" aria-label="Folio home">
+      <svg width="34" height="34" viewBox="0 0 32 32" aria-hidden="true"><path fill="#df9138" d="M8 12V8h2V5h3V3h6v2h3v3h2v4z"/><path fill="currentColor" d="M1 13h5v1h4v1h3v2h2v10h-2v-2h-3v-1H6v-1H1zm30 0h-5v1h-4v1h-3v2h-2v10h2v-2h3v-1h4v-1h5zM1 25h5v1h4v1h3v2h6v-2h3v-1h4v-1h5v2h-5v1h-4v1h-3v2h-6v-2h-3v-1H6v-1H1z"/></svg>
+      Folio
+    </a>
+    <span class="subbrand">USB installer</span>
+    <nav><a href="#help">Help</a><a id="mode" href="./demo.html">Try a demo <span aria-hidden="true">↗</span></a></nav>
+  </header>
+  <main>
+    <div class="intro"><h1 id="intro">Check your Classic.</h1><p id="lead">See which version you have and save a private backup on this computer.</p></div>
+    <div class="panel">
+      <div class="plate" aria-hidden="true">
+        <div class="device">
+          <div class="glass">
+            <div class="screen-title">Folio</div>
+            <canvas width="112" height="111" id="art"></canvas>
+            <div class="screen-caption" id="caption">X4 CLASSIC</div>
+          </div>
+          <span class="keys"></span>
+          <div class="cable"></div>
+        </div>
+      </div>
+      <section class="work" aria-label="USB installer">
+        <ol id="steps" aria-label="Progress"></ol>
+        <h2 id="heading" tabindex="-1">Preparing installer…</h2>
+        <div id="content"></div>
+        <div id="feedback" role="status" aria-live="polite"></div>
+        <progress id="progress" max="100" hidden aria-label="Transfer progress"></progress>
+        <div id="actions"></div>
+        <div id="more"></div>
+        <noscript>Enable JavaScript or use the USB guide below.</noscript>
+      </section>
+    </div>
+    <p id="foot"><svg width="18" height="18" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3M12 14v3"/></svg><span id="privacy">Folio saves the backup in your chosen folder and never uploads it.</span></p>
+    <section id="help">
+      <h2>USB help</h2>
+      <details><summary>Which readers are supported?</summary><p>Check the label for the button-only X4 Classic. The original X4 and X4 Pro are incompatible. Use recent desktop Chrome or Edge with a USB data cable. This preview can check an existing reader and back it up. It cannot install or restore firmware.</p></details>
+      <details><summary>My Classic charges but doesn’t appear</summary><p>Reseat the magnetic plug. Try a USB data cable directly on your computer and close any other apps using the reader. Choose “Can’t connect?” above to start the reader with its buttons.</p></details>
+      <details id="files-help"><summary>Can I check an earlier backup?</summary><p>Choose a folder that contains a Folio backup. You can check the files without connecting a reader.</p></details>
+      <details><summary>What’s in my backup?</summary><p>The folder contains a 16 MiB flash copy and a manifest. Keep both files together on a private, encrypted drive. They may contain Wi-Fi and pairing details. Avoid shared or cloud-synced folders. Books and reading data on your microSD card need their own backup.</p></details>
+      <details><summary>How do I update or recover a reader today?</summary><p>Use the <a href="https://github.com/sean-wilk/folio-os#before-connecting-a-reader" target="_blank" rel="noopener noreferrer">experimental USB guide</a> for the exact release. Recovery needs the matching backup and install record. If a write is interrupted, stop, keep the files and follow the recovery instructions. Never erase the whole reader.</p></details>
+    </section>
+  </main>
+  <footer>Folio OS <span>·</span> X4 Classic <a href="./NOTICES.txt">Licences</a></footer>
+</body>
+</html>
