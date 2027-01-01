@@ -38,13 +38,16 @@ static bool hasMark(const Pixels& pixels, int x0 = 24, int y0 = 19, int scale = 
     }
   return true;
 }
-static Pixels frame(const char* name = nullptr, bool sleep = false) {
+static Pixels frame(const char* name = nullptr, bool sleep = false, uint32_t utc = 0) {
   Pixels bytes;
   if (sleep) {
     session.prepareSleep();
     session.sleep(bytes.data());
-  } else
-    session.paint(bytes.data(), {2026, 12, 29, 9, 41, 82});
+  } else {
+    DeviceInfo info{2026, 12, 29, 9, 41, 82};
+    info.utc = utc;
+    session.paint(bytes.data(), info);
+  }
   assert(std::count_if(bytes.begin(), bytes.end(), [](uint8_t x) { return x != 255; }) > 200);
   if (sleep)
     assert(hasMark(bytes, 192, 259, 4));
@@ -2617,6 +2620,97 @@ int main(int argc, char** argv) {
       for (int i = 0; i < 3; ++i) session.key(K::Right);
       session.key(K::Open);
       frame("article-list");
+      // Archive ages come from the sender's millisecond timestamp,
+      // never from the current position, card mtime or a publication date.
+      constexpr int64_t utc = 1799971200, cutoff = (utc - 7 * 86400) * 1000;
+      auto addArticle = [&](std::string title, int64_t at, bool legacy = false) {
+        std::string json = "{\"title\":\"" + title + "\",\"at\":" + std::to_string(at) +
+                           (legacy ? ",\"format\":\"folio.clip/1\",\"text\":\"Legacy clip\"}"
+                                   : ",\"format\":\"folio.clip/2\",\"author\":\"Morgan · news.example\",\"parts\":[\"Review me\"]}");
+        folio::Packet packet;
+        assert(packet.parse(json.data(), json.size()));
+        assert(!strcmp(Inbox::save(packet.root(), (const uint8_t*)json.data(), json.size()), "shared"));
+      };
+      addArticle("No millisecond date", 100);
+      addArticle("Exactly seven days", cutoff);
+      addArticle("Old format", cutoff - 1, true);
+      addArticle("Future", utc * 1000 + 1);
+      for (int i = 1; i <= 6; ++i) addArticle("Review " + std::to_string(i), cutoff - i);
+      auto& list = session.home.inbox;
+      session.key(K::Up);
+      const auto manage = frame("article-manage");
+      assert(list.listed() == 11 && list.archivedCount() == 0);
+      const ReadingPlace place{1, 1, 4};
+      ReadingPlace returned{};
+      auto savedStory = [&] {
+        for (int i = 0; i < list.listed(); ++i)
+          if (!strcmp(list.listedItem(i).title, "Review 1")) return i;
+        return -1;
+      };
+      assert(savedStory() >= 0 && list.place(savedStory(), returned, &place));
+      StoryIndex::Item credit{};
+      strcpy(credit.author, "news.example");
+      credit.splitCredit();
+      assert(!credit.author[0] && !strcmp(credit.source, "news.example"));
+      assert(!strcmp(list.listedItem(0).author, "Morgan") && !strcmp(list.listedItem(0).source, "news.example"));
+      session.key(K::Open);
+      assert(manage != frame("article-no-clock", false, utc));
+      session.key(K::Open);
+      const auto preview = frame("article-archive", false, utc);
+      session.key(K::Right);
+      assert(frame("article-archive-next", false, utc) != preview);
+      session.key(K::Back);
+      assert(list.listed() == 11 && frame(nullptr, false, utc) == manage);
+      session.key(K::Open);
+      addArticle("Just in", utc * 1000);
+      session.key(K::Open);  // Selection changed before confirmation.
+      assert(list.listed() == 12 && !list.archivedCount());
+      session.key(K::Down);
+      frame(nullptr, false, utc);
+      session.key(K::Open);
+      session.key(K::Open);
+      assert(list.listed() == 6 && list.archivedCount() == 6);
+      assert(list.article(true) && list.savedPage(*list.article(true)) == 3);
+      {
+        Inbox reboot;
+        reboot.begin();
+        reboot.open(Inbox::List::Articles);
+        assert(reboot.complete() && reboot.listed() == 6 && reboot.archivedCount() == 6);
+        assert(reboot.article(true) && reboot.savedPage(*reboot.article(true)) == 3);
+      }
+      assert(savedStory() < 0 && !strcmp(list.archivedItem(0).title, "Review 1"));
+      // A truncated archive cannot hide anything, and the healthy snapshot
+      // remains recoverable. A partial write must never alter the body.
+      auto sidecar = fs::path(Storage.mount) / "Folio/article-archive.idx";
+      fs::rename(sidecar, sidecar.string() + ".save");
+      std::ofstream(sidecar) << "bad";
+      {
+        Inbox damaged;
+        damaged.begin();
+        damaged.open(Inbox::List::Articles);
+        assert(!damaged.complete() && damaged.listed() == 12 && !damaged.archivedCount());
+        assert(!damaged.updateArchive(utc, 6));
+      }
+      fs::rename(sidecar.string() + ".save", sidecar);
+      session.key(K::Back);
+      session.key(K::Back);
+      session.daily.sync.relayArticle = session.daily.sync.relayArticleArchived = true;
+      frame("article-archived-badge");
+      for (int n = 0; n < 3; ++n) session.key(K::Right);
+      session.key(K::Open);
+      assert(!session.daily.sync.relayArticle && !session.daily.sync.relayArticleArchived);
+      frame("article-archived-notice");
+      session.key(K::Up);
+      session.key(K::Right);
+      session.key(K::Open);
+      frame("article-restore");
+      session.key(K::Open);
+      assert(list.listed() == 12 && !list.archivedCount());
+      assert(savedStory() >= 0 && list.place(savedStory(), returned) && returned.anchor == 4);
+      session.key(K::Back);
+      session.key(K::Open);
+      assert(list.proseOpen());  // Shortcut returns directly to Articles.
+      session.key(K::Back);
       session.key(K::Back);
       session.key(K::Left);
       session.key(K::Open);
@@ -2632,6 +2726,8 @@ int main(int argc, char** argv) {
       session.key(K::Right);
       session.key(K::Right);
       session.key(K::Right);
+      session.key(K::Open);
+      session.key(K::Left);
       session.key(K::Open);
       frame("article-bulk");
       session.key(K::Right);

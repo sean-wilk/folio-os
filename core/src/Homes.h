@@ -139,8 +139,9 @@ class Homes {
       library.openShelf();
       files = true;
     } else {
-      if (i == 3) daily.sync.relayArticle = false;
-      inbox.open(i == 3 ? Inbox::List::Articles : Inbox::List::Photos);
+      inbox.open(i == 3 ? Inbox::List::Articles : Inbox::List::Photos,
+                 i == 3 && daily.sync.relayArticle && daily.sync.relayArticleArchived);
+      if (i == 3) daily.sync.relayArticle = daily.sync.relayArticleArchived = false;
       shares = true;
     }
   }
@@ -364,7 +365,7 @@ class Homes {
         icon(c, 42, y + 22, icons[i]);
       c.text(88, y + 44, 25, names[i], 225, 1, true);
       if ((!i && daily.sync.relayBook) || (i == 1 && daily.sync.relayArticle))
-        c.text(260, y + 41, 17, "SAVED", 86, 1, true, true);
+        c.text(250, y + 41, 17, i == 1 && daily.sync.relayArticleArchived ? "ARCHIVED" : "SAVED", 100, 1, true, true);
       char n[12];
       snprintf(n, sizeof(n), "%d", counts[i]);
       c.text(347, y + 43, 22, n, 56, 1, false, true);
@@ -618,6 +619,7 @@ class Homes {
       return;
     }
     if (shares) {
+      if (inbox.articleList() && (k == Key::Up || k == Key::Down)) return tools.manageArticles(true);
       shares = inbox.key(k, body, daily.display);
       if (!shares) cursor() = 0;
       return;

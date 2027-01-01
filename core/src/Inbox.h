@@ -2,7 +2,7 @@
 #include "CardSnapshot.h"
 #include "Chrome.h"
 #include "SleepArt.h"
-#include "StoryIndex.h"
+#include "ArticleArchive.h"
 #include "ReadingState.h"
 #include <memory>
 
@@ -21,7 +21,7 @@ class Inbox {
   int shown = 0;
   bool removing = false;
   List list = List::All;
-  bool direct = false;
+  bool direct = false, archivedNotice = false;
   // Cache metadata, never the article bodies. The foreground
   // receiver bumps the generation only after publishing a complete file.
   static inline unsigned generation = 0;
@@ -37,7 +37,7 @@ class Inbox {
   folio::Record<Places> record;
   bool saveFailed = false;
   const Item& selected() const { return items[visible[row]]; }
-  int count = 0, row = 0;
+  int count = 0, row = 0, archived = 0;
   bool damaged = false;
   std::unique_ptr<folio::Packet> current;
   // Only an open long story owns the joined text and its page index.
@@ -160,7 +160,7 @@ class Inbox {
   }
   void scan(folio::Value candidate = {}) {
     scanned = generation;
-    count = row = 0;
+    archived = count = row = 0;
     damaged = false;
     if (!catalogue.load(candidate.isNull())) {
       damaged = true;
@@ -210,7 +210,13 @@ class Inbox {
         item.signature = sum.code;
       }
     }
-    std::sort(items, items + count, [](const Item& a, const Item& b) { return a.at > b.at; });
+    if (candidate.isNull()) {
+      if (!ArticleArchive::separate(items, count, archived)) damaged = true;
+      for (int i = 0; i < count; ++i) items[i].splitCredit();
+    }
+    auto newest = [](const Item& a, const Item& b) { return a.at != b.at ? a.at > b.at : a.slot > b.slot; };
+    std::sort(items, items + count, newest);
+    std::sort(items + count, items + count + archived, newest);
   }
   bool duplicate = false;
   void read(fb::FontChain& font) {
@@ -314,6 +320,20 @@ class Inbox {
     begin();
   }
   const Item& listedItem(int i) const { return items[visible[i]]; }
+  bool articleList() const { return !current && list == List::Articles; }
+  int archivedCount() const { return archived; }
+  const Item& archivedItem(int i) const { return items[count + i]; }
+  bool archiveCandidate(int i, int64_t utc) const {
+    const auto& item = listedItem(i);
+    return item.slot != places.last && ArticleArchive::older(item, utc);
+  }
+  bool updateArchive(int64_t utc, int expected) {
+    if (!articleList() || !complete() || scanned != generation || (expected == 0 && !archived) ||
+        !ArticleArchive::write(items, count, archived, utc, places.last, expected)) return false;
+    ++generation;
+    open(List::Articles);
+    return complete();
+  }
   bool erase(int i) {
     if (i < 0 || i >= shown || current || listedItem(i).picture) return false;
     auto item = listedItem(i);
@@ -407,7 +427,8 @@ class Inbox {
   }
   bool reading() const { return current != nullptr; }
   int position() const { return page; }
-  static const char* save(folio::Value v, const uint8_t* bytes, unsigned n, bool automatic = false) {
+  static const char* save(folio::Value v, const uint8_t* bytes, unsigned n, bool automatic = false,
+                          bool* archivedCopy = nullptr) {
     if (automatic && !story(v) && (n > 4096 || v["text"].isNull())) return "invalid";
     if (n > (story(v) ? MaxFile : 32768)) return "invalid";
     if (!valid(v)) return "invalid";
@@ -430,7 +451,15 @@ class Inbox {
       }
       item.minutes = std::max(1, int((words + 199) / 200));
       auto result = StoryIndex{}.add(item, bytes, n);
-      if (!strcmp(result, "shared")) ++generation;
+      if (!strcmp(result, "shared")) {
+        ++generation;
+        if (archivedCopy) {
+          // A retry and an intentional resend arrive as the same delivery.
+          // Acknowledge the durable copy without reversing a local archive.
+          int size = 1, hidden = 0;
+          *archivedCopy = ArticleArchive::separate(&item, size, hidden) && hidden;
+        }
+      }
       return result;
     }
     auto storage = std::make_unique<Inbox>();
@@ -453,7 +482,8 @@ class Inbox {
     ++generation;
     return "shared";
   }
-  void open(List filter = List::All) {
+  void open(List filter = List::All, bool archivedDelivery = false) {
+    archivedNotice = archivedDelivery;
     closeArticle();
     list = filter;
     direct = false;
@@ -549,12 +579,15 @@ class Inbox {
         c.text(356, 111, 20, number, 100, 1, true, true);
       }
       if (!shown) {
-        c.text(24, 230, 28, list == List::Articles ? "Save a story for later" : "Share from your phone", 432,
+        c.text(24, 230, 28, list == List::Articles ? (archived ? "Articles archived" : "Save a story for later")
+                                                         : "Share from your phone", 432,
                2, true);
         c.text(24, 320, 24,
                list == List::All
                    ? "Share text or an image from your phone."
-                   : "Share a story with Folio on Android. Tap Send to Classic and wake your reader nearby.",
+                   : list == List::Articles && archived
+                       ? "Use the side keys to restore archived articles."
+                       : "Share a link to Folio on Android, or add it to your web library and send to Classic.",
                432, 7);
       }
       int first = row / 5 * 5;
@@ -586,7 +619,9 @@ class Inbox {
       c.text(24, 714, 18,
              damaged      ? "Could not read an item. Check the card."
              : saveFailed ? "Could not save your place. Check the card."
-                          : "Open an article to read or delete it.");
+             : archivedNotice && archived ? "Already archived. Side keys to restore."
+             : list == List::Articles ? "Side keys  ·  Manage articles"
+                          : "Open an item to view it.");
       c.hints(shown ? "Open" : nullptr, list == List::All ? "Reading" : "Read", shown > 1 ? "Prev" : nullptr,
               shown > 1 ? "Next" : nullptr);
       return;

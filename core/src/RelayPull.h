@@ -164,7 +164,7 @@ class RelayPull {
   unsigned joinBudget = 12000;
   RelayConfig config;
   bool running = false, attempted = false, manual = false, canSkip = false;
-  bool deliveryOnly = false;
+  bool deliveryOnly = false, archivedArticle = false;
   bool due(bool automatic, int battery, bool network) const {
     return !running && (manual || (!attempted && automatic)) && battery > 20 && battery <= 100 &&
            (network || config.wifi.valid());
@@ -184,6 +184,7 @@ class RelayPull {
     observed = {};
     readingCode = -1;
     *published = 0;
+    archivedArticle = false;
     applied = changedElsewhere = false;
     legacyTitles = true;
     reading.reset();
@@ -214,7 +215,7 @@ class RelayPull {
     const auto n = pending.load();
     if (n == Commit) {
       bool created = false;
-      const bool committed = opened && file.close() && item.publish(config, books, &published, &created);
+      const bool committed = opened && file.close() && item.publish(config, books, &published, &created, &archivedArticle);
       if (committed && !item.article && !deliveryOnly)
         archive.issue = !RelayArchive::record(config, item.id, item.digest, published, created);
       pending = committed ? Saved : Failed;
@@ -281,6 +282,7 @@ class RelayPull {
     }
     if (saved())
       return code != 204 ? "Saved. Relay receipt pending until next sync."
+             : archivedArticle ? "Already archived. Articles > side key > Restore."
              : book()    ? "Relay saved a book. Open Read > Books."
                          : "Relay saved an article. Open Read > Articles.";
     if (code == 401 || code == 403) return "Relay access denied. Check the reader key.";

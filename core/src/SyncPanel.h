@@ -45,7 +45,7 @@ struct SyncPanel {
       return 1060u + bytes + 28u * ((bytes + 16383u) / 16384u);
     }
   } backups;
-  bool relayBook = false, relayArticle = false;
+  bool relayBook = false, relayArticle = false, relayArticleArchived = false;
   // This screen borrows the foreground Bluetooth session, but returns to Relay.
   bool relaySetup = false, relayWifiSetup = false;
   WifiPanel wifi;

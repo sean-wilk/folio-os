@@ -1724,7 +1724,10 @@ class Radio : public BLECharacteristicCallbacks, public BLESecurityCallbacks, pu
     }
     if (direct.saved()) {
       if (direct.book()) ui.relayBook = queue->scan = true;
-      else ui.relayArticle = true;
+      else {
+        ui.relayArticle = true;
+        ui.relayArticleArchived = direct.archivedArticle;
+      }
       savedAt(ui);
     }
     if (ui.pairAfterFetch) {

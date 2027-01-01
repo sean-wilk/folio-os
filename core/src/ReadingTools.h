@@ -12,6 +12,9 @@ class ReadingTools {
     Chapters,
     Books,
     Articles,
+    Manage,
+    Archive,
+    Restore,
     Remove,
     RemoveBook,
     History,
@@ -65,6 +68,9 @@ class ReadingTools {
   char pendingTitle[80]{};
   int row = 0, total = 0, marked = 0;
   unsigned removalVersion = 0;
+  bool fromArticleList = false;
+  int64_t archiveTime = 0;
+  static constexpr int PreviewRows = 5;
   ReadingPeriod period;
   folio::Record<uint8_t> rangePrefs;
   uint8_t savedRange = ReadingPeriod::Year;
@@ -76,7 +82,7 @@ class ReadingTools {
   Library& lib;
   SyncPanel& sync;
   static constexpr const char* menu[] = {"Sync selected items", "Downloads",       "Folio Relay",
-                                         "Reading style",       "Remove articles", "Remove books",
+                                         "Reading style",       "Manage articles", "Remove books",
                                          "Reading history"};
   enum RelayRow { Check, Pause, Unlink, Link, Places, Copies, Skip };
   RelayRow relayRow(int i) const {
@@ -118,7 +124,7 @@ class ReadingTools {
   void choose(bool books) {
     if (!books) home.inbox.open(Inbox::List::Articles);
     total = books ? lib.count() : home.inbox.listed();
-    removalVersion = lib.version();
+    removalVersion = books ? lib.version() : Inbox::version();
     marked = 0;
     if (!total) {
       notice = books ? "No books on this card." : "No saved articles.";
@@ -214,8 +220,15 @@ class ReadingTools {
     relayFromMenu = fromMenu;
     show(Relay);
   }
+  void manageArticles(bool direct) {
+    fromArticleList = direct;
+    home.inbox.open(Inbox::List::Articles);
+    removalVersion = Inbox::version();
+    show(Manage);
+  }
   void date(const DeviceInfo& d) {
     if (d.valid()) now = d;
+    else now.utc = 0;
   }
   void open(bool inside = false) {
     inlineStyle = inside;
@@ -505,6 +518,64 @@ class ReadingTools {
       }
       return;
     }
+    auto& inbox = home.inbox;
+    if ((view == Manage || view == Articles || view == Archive || view == Restore ||
+         (view == Remove && origin == Articles)) &&
+        (Inbox::version() != removalVersion || sync.receiving || sync.relayBusy || d.busy() ||
+         !inbox.articleList())) {
+      selected.reset();
+      inbox.open(Inbox::List::Articles);
+      show(fromArticleList ? Closed : Hub);
+      notice = "Sync changed. Review articles again.";
+      return;
+    }
+    if (view == Manage) {
+      if (k == Key::Back) return show(fromArticleList ? Closed : Hub);
+      if (k != Key::Open) {
+        row = move(row, 3, k);
+        notice = nullptr;
+        return;
+      }
+      if (!inbox.complete()) {
+        notice = "Check the card. No changes made.";
+        return;
+      }
+      if (row == 2) return choose(false);
+      if (row == 1) {
+        marked = inbox.archivedCount();
+        if (marked) show(Restore);
+        else notice = "No archived articles.";
+        return;
+      }
+      archiveTime = now.utc;
+      if (!WallClock::stamp(archiveTime)) {
+        notice = "Sync the clock first. No changes made.";
+        return;
+      }
+      marked = 0;
+      for (int i = 0; i < inbox.listed(); ++i)
+        if (inbox.archiveCandidate(i, archiveTime)) ++marked;
+      if (marked) show(Archive);
+      else notice = "No eligible articles older than 7 days.";
+      return;
+    }
+    if (view == Archive || view == Restore) {
+      if (k == Key::Back) return show(Manage);
+      if (k != Key::Open) {
+        row = move(row, (marked + PreviewRows - 1) / PreviewRows, k);
+        return;
+      }
+      const bool restore = view == Restore;
+      // The confirmation applies only to the preview. A changed clock
+      // cannot expand the selection or archive newer articles.
+      const bool ok = (restore || (WallClock::stamp(now.utc) && now.utc >= archiveTime)) &&
+                      inbox.updateArchive(archiveTime, restore ? 0 : marked);
+      manageArticles(fromArticleList);
+      notice = !ok ? "Check the card and review Articles."
+               : restore ? "Restored to Articles on this Classic."
+                         : "Archived on this Classic.";
+      return;
+    }
     if ((view == Books || (view == Remove && origin == Books)) &&
         (lib.version() != removalVersion || sync.relayBusy || d.busy())) {
       selected.reset();
@@ -515,7 +586,7 @@ class ReadingTools {
     if (view == Books || view == Articles) {
       if (k == Key::Back) {
         selected.reset();
-        show(Hub);
+        show(view == Books ? Hub : Manage);
         return;
       }
       if (k != Key::Open) {
@@ -549,8 +620,11 @@ class ReadingTools {
           if (selected[i] && !(origin == Books ? lib.erase(i) : home.inbox.erase(i))) failures++;
         selected.reset();
         home.rescan(lib);
-        home.inbox.refresh();
-        show(Hub);
+        if (origin == Articles) manageArticles(fromArticleList);
+        else {
+          home.inbox.refresh();
+          show(Hub);
+        }
         notice = failures ? "Some copies remain. Check the card." : "Removed from this Classic.";
       }
       return;
@@ -628,7 +702,7 @@ class ReadingTools {
         inlineStyle = false;
         show(Style);
         break;
-      case 4: choose(false); break;
+      case 4: manageArticles(false); break;
       case 5: choose(true); break;
       case 6:
         history.flush();
@@ -641,6 +715,44 @@ class ReadingTools {
     char label[164];
     auto& d = sync.downloads;
     const char* help = nullptr;
+    if (view == Manage) {
+      pageTitle(c, "Manage articles");
+      auto& box = home.inbox;
+      snprintf(label, sizeof(label), "%d in Articles    ·    %d archived", box.listed(), box.archivedCount());
+      c.text(24, 201, 22, label);
+      c.item(240, "Archive older than 7 days", !row, 75);
+      c.item(327, "Restore archived articles", row == 1, 75);
+      c.item(414, "Delete selected articles…", row == 2, 75);
+      c.text(24, 546, 21, row == 0
+            ? "Uses the saved date. Keeps your current article, older-format clips and items with unknown dates."
+            : row == 1 ? "Bring back all archived articles with their reading places. Only this Classic changes."
+                       : "Free card space by deleting files. Your phone and Relay copies stay.", 432, 4);
+      c.text(24, 709, 19, notice ? notice : "Review the list before making changes.", 432);
+      c.hints("Choose", "Back");
+      return;
+    }
+    if (view == Archive || view == Restore) {
+      const bool restore = view == Restore;
+      pageTitle(c, restore ? "Restore articles?" : "Archive articles?");
+      snprintf(label, sizeof(label), "%d %s    ·    This Classic only", marked, marked == 1 ? "article" : "articles");
+      c.text(24, 199, 23, label, 432, 1, true);
+      c.text(24, 247, 20, restore ? "Return these articles to your reading list with their saved places."
+          : "Saved over 7 days ago, including unread. You can restore them here. Files stay on the card.", 432, 4);
+      auto& box = home.inbox;
+      int skip = row * PreviewRows, y = 352;
+      for (int i = 0; i < (restore ? box.archivedCount() : box.listed()) && y < 646; ++i) {
+        if (!restore && !box.archiveCandidate(i, archiveTime)) continue;
+        if (skip) { --skip; continue; }
+        c.rule(y);
+        c.text(32, y + 39, 22, restore ? box.archivedItem(i).title : box.listedItem(i).title, 416);
+        y += 60;
+      }
+      snprintf(label, sizeof(label), "Review    %d / %d", row + 1, (marked + PreviewRows - 1) / PreviewRows);
+      c.text(24, 710, 19, label);
+      c.hints(restore ? "Restore" : "Archive", "Cancel", marked > PreviewRows ? "Prev" : nullptr,
+              marked > PreviewRows ? "Next" : nullptr);
+      return;
+    }
     if (view == Chapters && lib.current()) {
       const auto* r = lib.current();
       pageTitle(c, "Chapters");

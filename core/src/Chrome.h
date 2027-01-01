@@ -21,6 +21,7 @@ struct DeviceInfo {
   const char* key = nullptr;
   int pin = -1;
   bool usb = false, bluetooth = false;
+  uint32_t utc = 0;
   bool valid() const {
     return year >= 1 && month >= 1 && month <= 12 && day >= 1 && day <= 31 && hour >= 0 && hour < 24 &&
            minute >= 0 && minute < 60;
