@@ -39,6 +39,8 @@ The Python launcher and build scripts use installed Python 3.12, [pioarduino 6.1
 
 ## USB implementation references
 
+The optional [browser preview](installer/README.md) has its own [dependency lock](installer/package-lock.json). It bundles [Espressif esptool-js](https://github.com/espressif/esptool-js) under Apache 2.0, esp-flasher-stub under Apache 2.0, atob-lite under MIT and pako under MIT and zlib. The build writes corresponding notices to `out/installer/NOTICES.txt`. esbuild and Playwright are local development tools.
+
 The installer checks the application framing against the [ESP32-S3 image format](https://docs.espressif.com/projects/esptool/en/latest/esp32s3/advanced-topics/firmware-image-format.html). OTA records are checked against the [Espressif OTA record utility](https://github.com/espressif/esp-idf/blob/v5.5.5/components/app_update/otatool.py), [slot selection](https://github.com/espressif/esp-idf/blob/v5.5.5/components/bootloader_support/src/bootloader_utility.c) and [OTA states](https://docs.espressif.com/projects/esp-idf/en/stable/esp32s3/api-reference/system/ota.html). No OTA records are written.
 
 ## Optional wireless update lab

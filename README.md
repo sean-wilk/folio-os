@@ -19,6 +19,8 @@ Already installed Daily? [Link your Classic and check your first reading sync](L
 
 ## Before connecting a reader
 
+The [browser installer preview](installer/README.md) offers a local version check and backup for the Classic. You can rehearse an update and interruption in a separate demo without plugging anything in. Browser writes remain disabled. [Android update options](installer/ANDROID.md) explain why syncing a phone still leaves the reader firmware unchanged.
+
 **This experimental USB utility has been tested on simulated flash. A physical install and interrupted-write recovery using this exact utility still need validation.** Replacing the active app can leave the reader unable to boot normally. There is no spare application slot for rollback. Use a spare device if available.
 
 - Check the label and model yourself. Only the button-only **X4 Classic** with 16 MiB flash, 8 MiB embedded PSRAM and the [documented app0 layout](core/CLASSIC-SAFETY.md) is eligible. Never use this for X4, X4 Pro, a different revision or an unidentified reader. A chip check cannot distinguish every model.
