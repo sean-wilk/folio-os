@@ -18,6 +18,7 @@ class ReadingTools {
     Reset,
     Downloads,
     Relay,
+    SignIn,
     ReadingSync,
     AllowArticles,
     AllowPlaces,
@@ -79,6 +80,16 @@ class ReadingTools {
     row = 0;
     notice = nullptr;
     sync.downloadsVisible = hub();
+  }
+  void signIn() {
+    if (!sync.linked) {
+      show(Closed);
+      sync.startRelaySetup(true);
+      return;
+    }
+    show(SignIn);
+    sync.activation.show(Activation::Joining);
+    sync.action = SyncPanel::Action::SignIn;
   }
   int leading() const { return setting.spacing == 0 ? 108 : setting.spacing == 1 ? 118 : 142; }
   bool apply(bool change) {
@@ -182,7 +193,11 @@ class ReadingTools {
   }
   bool active() const { return view != Closed; }
   bool hub() const { return view == Hub || view == Downloads || view == Relay || view == ReadingSync; }
-  void openRelay() { show(Relay); }
+  bool relayFromMenu = false;
+  void openRelay(bool fromMenu = false) {
+    relayFromMenu = fromMenu;
+    show(Relay);
+  }
   void date(const DeviceInfo& d) {
     if (d.valid()) now = d;
   }
@@ -343,32 +358,47 @@ class ReadingTools {
       }
       return;
     }
+    if (view == SignIn) {
+      const auto& login = sync.activation;
+      if (login.phase == Activation::Closing) return;
+      if (login.phase == Activation::Error && k == Key::Open) return signIn();
+      if (login.phase == Activation::Error || login.phase == Activation::Linked ||
+          login.phase == Activation::Off) {
+        if (k == Key::Back || k == Key::Open) {
+          sync.activation.show(Activation::Off);
+          show(Relay);
+        }
+      } else if (k == Key::Back) sync.action = Action::SignInCancel;
+      else if (k == Key::Open && login.phase == Activation::Review && login.displayed)
+        sync.action = Action::SignInApprove;
+      return;
+    }
     if (view == Relay) {
       if (sync.backups.checking) {
         if (k == Key::Back) sync.action = Action::CancelCheck;
         return;
       }
-      if (k == Key::Back) return show(Hub);
-      if (!sync.relayStored && !sync.relayCard) {
-        if (k == Key::Open) {
+      if (k == Key::Back) return show(relayFromMenu ? Closed : Hub);
+      if (!sync.hasRelay()) {
+        if (k != Key::Open) row = move(row, 2, k);
+        else if (!row) signIn();
+        else {
           show(Closed);
           sync.startRelaySetup();
         }
         return;
       }
       if (k != Key::Open) {
-        row = move(row, (sync.deliveryOnly ? 3 : 5) + int(sync.relayCanSkip), k);
+        row = move(row, (sync.deliveryOnly ? 4 : 6) + int(sync.relayCanSkip), k);
         return;
       }
       if (!row) sync.action = Action::RelayNow;
       else if (row == 1) sync.action = Action::RelayPause;
       else if (row == 2) show(Disconnect);
-      else if (sync.deliveryOnly && sync.relayCanSkip)
-        sync.action = Action::RelayNext;
-      else if (row == 3)
-        show(ReadingSync);
-      else if (row == 5 && sync.relayCanSkip)
-        sync.action = Action::RelayNext;
+      else if (row == 3) signIn();
+      else if (sync.deliveryOnly || row == 6) {
+        if (sync.relayCanSkip) sync.action = Action::RelayNext;
+      } else if (row == 4) show(ReadingSync);
       else show(Share);
       return;
     }
@@ -744,6 +774,11 @@ class ReadingTools {
       c.hints(sync.relayBusy ? nullptr : row < 2 && (row ? places : titles) ? "Turn off" : "Select", "Back");
       return;
     }
+    if (view == SignIn && sync.activation.phase == Activation::Off) show(Relay);
+    if (view == SignIn) {
+      sync.activation.paint(c, sync.hasRelay(), sync.relayPaused);
+      return;
+    }
     if (view == Relay) {
       pageTitle(c, "Folio Relay");
       if (sync.backups.checking) {
@@ -753,22 +788,21 @@ class ReadingTools {
         c.hints(nullptr, "Cancel", nullptr, nullptr);
         return;
       }
-      if (!sync.relayStored && !sync.relayCard) {
-        c.text(24, 203, 25, "Get books and articles on Wi-Fi", 432, 2, true);
-        c.text(24, 300, 22,
-               "Choose Set up to send a link from your Relay library over "
-               "Bluetooth. After that, check for "
-               "deliveries here without your phone.",
-               432, 5);
-        c.rule(463);
-        c.text(24, 521, 22,
-               "Or power off, save the reader file as /Folio/relay.json on the "
-               "card and restart.",
+      if (!sync.hasRelay()) {
+        c.text(24, 201, 25, "Receive books and articles on Wi-Fi", 432, 2, true);
+        c.text(24, 289, 22,
+               sync.linked
+                   ? "Scan a code or sign in on your computer. You’ll confirm the link here."
+                   : "Save Wi-Fi using Bluetooth first. Then scan a code or sign in on your computer.",
                432, 4);
-        c.text(24, 680, 19,
-               sync.relayResult ? sync.relayResult : "Optional. Reading from your card stays offline.", 432,
-               2);
-        c.hints("Set up", "Back", nullptr, nullptr);
+        c.item(409, "Sign in to Folio", !row, 62);
+        c.item(482, "Link with Bluetooth", row == 1, 62);
+        c.text(24, 595, 20,
+               row ? "Use this for self-hosting. Or power off and save /Folio/relay.json on the card."
+                   : "No password to type on the Classic. Press Back to keep reading offline.",
+               432, 3);
+        if (sync.relayResult) c.text(24, 692, 19, sync.relayResult, 432, 2);
+        c.hints("Select", "Back");
         return;
       }
       snprintf(label, sizeof(label), "%s    ·    %s", sync.relayState(),
@@ -778,30 +812,32 @@ class ReadingTools {
              sync.relayOwnWifi ? "Wi-Fi from the card"
              : sync.linked     ? "Saved reader Wi-Fi"
                                : SyncPanel::WifiHelp);
-      c.text(24, 287, 21, sync.relayResult ? sync.relayResult : "Check for one item at a time.", 432, 2);
-      if (!sync.relayCanSkip && row > 4) row = 0;
-      if (sync.deliveryOnly && row >= 3 + int(sync.relayCanSkip)) row = 0;
-      c.item(338, "Check now", !row, 50);
-      c.item(392, sync.relayPaused ? "Resume Relay" : "Pause Relay", row == 1, 50);
-      c.item(446, "Disconnect…", row == 2, 50);
+      c.text(24, 278, 20, sync.relayResult ? sync.relayResult : "Check for one item at a time.", 432, 2);
+      if (row >= (sync.deliveryOnly ? 4 : 6) + int(sync.relayCanSkip)) row = 0;
+      c.item(320, "Check now", !row, 45);
+      c.item(369, sync.relayPaused ? "Resume Relay" : "Pause Relay", row == 1, 45);
+      c.item(418, "Disconnect…", row == 2, 45);
+      c.item(467, "Sign in to Folio", row == 3, 45);
       if (sync.deliveryOnly) {
-        if (sync.relayCanSkip) c.item(500, "Try next", row == 3, 50);
-        c.text(24, 600, 21,
-               "Delivery only. Send books and articles to this reader from your web library. Reading sync "
-               "uses the primary Classic.",
+        if (sync.relayCanSkip) c.item(516, "Try next", row == 4, 45);
+        c.text(24, 606, 21,
+               row == 3 ? "Keep your current link until you approve a replacement."
+                        : "Delivery only. Reading sync uses the primary Classic. Send books and articles "
+                          "from your web library.",
                432, 5);
         c.hints("Select", "Back");
         return;
       }
-      c.item(500, reading.conflict.kind ? "Reading sync   ·   Review" : "Reading sync…", row == 3, 50);
-      if (sync.relayCanSkip) c.item(608, "Try next", row == 5, 50);
-      const int share = 4;
+      c.item(516, reading.conflict.kind ? "Reading sync   ·   Review" : "Reading sync…", row == 4, 45);
+      if (sync.relayCanSkip) c.item(614, "Try next", row == 6, 45);
+      const int share = 5;
       snprintf(label, sizeof(label), "Share books   ·   %u %s", sync.backups.count,
                sync.backups.paused ? "paused" : "queued");
-      c.item(554, sync.backups.count ? label : "Share books…", row == share, 50);
+      c.item(565, sync.backups.count ? label : "Share books…", row == share, 45);
       help = row == share          ? "Share a list or back up one EPUB."
-             : row == 5            ? "Keep the failed item queued and check for another."
-             : row == 3            ? "Share article titles or resume reading across devices."
+             : row == 6            ? "Keep the failed item queued and check for another."
+             : row == 4            ? "Share article titles or resume reading across devices."
+             : row == 3            ? "Keep your link until you approve a replacement."
              : row == 2            ? "Review what stays on your reader."
              : row == 1            ? "Only Relay changes. Phone sync stays as it is."
              : sync.relayPaused    ? "Resume Relay to check for new items."

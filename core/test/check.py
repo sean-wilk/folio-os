@@ -86,6 +86,20 @@ def run():
             compiler = ["c++", "-std=c++20"]
         sp.run([*compiler, *flags, "-c", f, "-o", obj], check=True)
         objs.append(obj)
+    # Exercise the actual portrait renderer and QR quiet zone with a disposable
+    # public fingerprint. The ESP-only encoder is replaced by our host encoder.
+    with (host / "activation.txt").open("w") as fixture:
+        sp.run(
+            ["node", "--input-type=module", "-e", """
+                import qr from 'qrcode'
+                const url = 'https://library.getfolio.org/link#' + 'ab'.repeat(32)
+                const { modules } = qr.create(url, {errorCorrectionLevel: 'M'})
+                console.log(modules.size, ...modules.data)
+                """],
+            stdout=fixture,
+            cwd=HERE,
+            check=True,
+        )
     for profile in PROFILES:
         binary = host / profile
         sp.run(
@@ -251,6 +265,11 @@ def run():
         "relay-read",
         "read-delivered",
         "relay-setup",
+        "activation-wifi",
+        "activation-scan",
+        "activation-confirm",
+        "activation-linked",
+        "activation-error",
         "relay-paused",
         "relay-skip",
         "relay-disconnect",

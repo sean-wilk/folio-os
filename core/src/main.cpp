@@ -171,6 +171,9 @@ void dispatch(core::Press press) {
 #endif
   auto key = session.map(press.key);
 #if FOLIO_DAILY
+  const auto& activation = session.daily.sync.activation;
+  if (key == core::Key::Open && activation.phase == core::Activation::Review && !activation.accepts(press.at))
+    return;
   const auto& review = session.daily.sync.relayReview;
   if (key == core::Key::Open && review.pending && !review.accepts(press.at)) return;
 #endif
@@ -386,8 +389,16 @@ void loop() {
       repaint = true;
     if (repaint || (quiet && statusPending && !session.library.current())) {
       paintPage();
-      screen.displayBuffer(EInkDisplay::FAST_REFRESH, true);
+      // Clear old e-ink pixels both before and after the scannable code.
+      static bool showingQr = false;
+      const bool scan = panel.activation.phase == core::Activation::Scan;
+      screen.displayBuffer(scan != showingQr ? EInkDisplay::HALF_REFRESH : EInkDisplay::FAST_REFRESH, true);
+      // Joining Wi-Fi and getting network time should not eat into the
+      // five minutes available to scan. Do not extend idle on each poll.
+      if (scan && !showingQr) idle.activity(millis());
+      showingQr = scan;
       if (panel.visible && panel.pairing) panel.relayReview.shown(millis());
+      if (!panel.visible) panel.activation.shown(millis());
       if (relayRescan && Serial) Serial.printf("relay shelf at %u ms\n", unsigned(millis()));
       if (saved && repaint && Serial) Serial.printf("auto %c frame at %u ms\n", saved, unsigned(millis()));
     }

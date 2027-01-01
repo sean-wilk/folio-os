@@ -1,4 +1,5 @@
 #pragma once
+#include "Activation.h"
 #include "BookShelf.h"
 #include "Chrome.h"
 #include "CompanionQr.generated.h"
@@ -42,7 +43,8 @@ struct SyncPanel {
   } backups;
   bool relayBook = false, relayArticle = false;
   // This screen borrows the foreground Bluetooth session, but returns to Relay.
-  bool relaySetup = false;
+  bool relaySetup = false, relayWifiSetup = false;
+  Activation activation;
   RelayReview relayReview;
   const char* relayResult = nullptr;
   bool relayEnabled() const { return relayReady && !relayPaused; }
@@ -69,6 +71,9 @@ struct SyncPanel {
     Pocket,
     Stop,
     Retry,
+    SignIn,
+    SignInApprove,
+    SignInCancel,
     RelayApprove,
     RelayDecline,
     RelayNow,
@@ -115,7 +120,8 @@ struct SyncPanel {
   const char* message = "Open Folio on your Android phone.";
   char code[8]{}, match[5]{};
 
-  void startRelaySetup() {
+  void startRelaySetup(bool wifi = false) {
+    relayWifiSetup = wifi;
     relaySetup = visible = true;
     updates = countsView = confirm = false;
     row = 0;
@@ -128,7 +134,13 @@ struct SyncPanel {
   bool returnFromRelaySetup() {
     if (!relaySetup || pairing || pairAfterFetch || action != Action::None) return false;
     visible = relaySetup = false;
-    relayResult = !hasRelay()              ? "No link saved. Select Set up to try again."
+    if (relayWifiSetup) {
+      relayWifiSetup = false;
+      relayResult =
+          linked ? "Wi-Fi saved. Choose Sign in to Folio." : "Wi-Fi setup closed. No changes to your link.";
+      return true;
+    }
+    relayResult = !hasRelay()              ? "No link saved. Choose Bluetooth to try again."
                   : relayPaused            ? "Linked. Resume Relay to collect items."
                   : linked || relayOwnWifi ? "Linked. Choose Check now to collect an item."
                                            : "Linked. Save Wi-Fi before checking.";
@@ -141,7 +153,7 @@ struct SyncPanel {
       return;
     }
     if (relaySetup) {
-      if (k == Key::Back || (k == Key::Open && relayStored)) {
+      if (k == Key::Back || (k == Key::Open && (relayWifiSetup ? linked : relayStored))) {
         pairAfterFetch = false;
         action = pairing ? Action::Stop : Action::None;
       } else if (k == Key::Open && pairing && phase == Phase::Failed) {
@@ -212,11 +224,34 @@ struct SyncPanel {
     c.text(36, 603, 21, next, 408, 3, false, true);
   }
   void paintRelaySetup(Canvas& c) const {
-    pageTitle(c, "Link Folio Relay");
+    pageTitle(c, relayWifiSetup ? "Save Wi-Fi" : "Link Folio Relay");
     const bool compare = phase == Phase::Compare;
     const bool ready = phase == Phase::Ready;
     const bool failed = phase == Phase::Failed;
-    if (relayStored) {
+    if (relayWifiSetup && linked) {
+      c.text(24, 215, 28, "Wi-Fi saved", 432, 1, true);
+      c.text(24, 300, 22, "Return to Relay and choose Sign in to Folio to get your code.", 432, 4);
+      c.hints("Done", "Back", nullptr, nullptr);
+      return;
+    }
+    if (relayWifiSetup && !compare && phase != Phase::Verify) {
+      c.text(24, 206, 25,
+             failed  ? "Pairing paused"
+             : ready ? "Bluetooth connected"
+                     : "Connect over Bluetooth",
+             432, 1, true);
+      c.text(24, 270, 22, "Save a 2.4 GHz network once. Then you can sign in on Wi-Fi.", 432, 3);
+      c.rule(355);
+      c.text(24, 402, 23, "Folio for Android", 432, 1, true);
+      c.text(24, 445, 21, "Open Reader → Wi-Fi & clock.", 432, 2);
+      c.text(24, 530, 23, "Chrome on a computer", 432, 1, true);
+      c.text(24, 573, 21,
+             "In Devices → Nearby transfers and Wi-Fi setup, connect this computer and open Reader Wi-Fi.",
+             432, 4);
+      c.hints(failed ? "Retry" : nullptr, "Cancel", nullptr, nullptr);
+      return;
+    }
+    if (relayStored && !relayWifiSetup) {
       c.text(24, 215, 28, "Relay linked", 432, 1, true);
       c.text(24, 300, 22,
              "Finishing Bluetooth setup. You can check for deliveries over "

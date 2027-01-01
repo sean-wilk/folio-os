@@ -1,4 +1,4 @@
-# Classic 1.5.2-public-dev
+# Classic 1.5.3-public-dev
 
 Read and Today stay available offline. This build targets the X4 Classic only. Keep the application image separate from all boot and factory data. [The update preflight](RELEASE-PREFLIGHT.md) is an offline operator check. There is no OTA write path.
 
@@ -6,7 +6,7 @@ Read and Today stay available offline. This build targets the X4 Classic only. K
 
 The primary Classic can exchange reading places over Wi-Fi with an unlocked web library. Additional reader links accept deliveries only. A delivery-only reader identifies itself after its first queue check. It can receive and acknowledge its own books and articles, but cannot publish a card inventory or use reading sync. Paper stays offline.
 
-1. In the web companion, open **Reader → Reading sync** and allow the information you want to share.
+1. In the hosted web library, open **Devices → Sync settings → Reading sync**. In the standalone companion, open **Reader → Reading sync** and allow the information you want to share.
 2. On the primary Classic, open **Read → Reading tools → Folio Relay → Reading sync**. Choose **Article titles**, **Reading places**, or both. Each starts off and needs its own confirmation. The previous **Share books** setting covers book titles and opening order only.
 3. Choose **Sync now** for the initial scan and leave the reading screen closed. A full check uses the linked Relay, saved Wi-Fi and more than 20% battery. **Article titles** replaces the shared list with the current card’s titles. It does not upload article bodies, pictures, authors or URLs. To read an article on the web, keep a copy of that article in Relay.
 4. For ordinary use, leave **Menu → Updates → On wake** enabled. Wi-Fi checks try delivery first, then a queued book backup, then reading sync when the queue is empty. An intervening delivery or backup defers reading sync to another check. The reader does this work after startup. Turning off automatic checks leaves **Sync now** available.
