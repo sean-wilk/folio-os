@@ -9,7 +9,7 @@ namespace core {
 class ReadingExchange : private ReadingCodec {
   using State = ReadingState;
   static constexpr const char* ConsentKey = "relay-reading";
-  static constexpr const char* More = "Large card. Choose Sync now for a full check.";
+  static constexpr const char* More = "Large inbox. Sync now checks all articles.";
   static constexpr const char* Changed = "Reading changed. Close it and sync again.";
   static constexpr const char* Card = "Incomplete scan. Check your card and retry.";
   static constexpr const char* Invalid = "Could not verify places. Retry or check Relay.";
@@ -50,11 +50,21 @@ class ReadingExchange : private ReadingCodec {
   ReadingPlace place;
   unsigned offset = 0, bytes = 0, version = 0, generation = 0, visited = 0;
   unsigned remoteBooks = 0;
+  // A delivery can finish before the card index is rebuilt. Its path and
+  // digest are supplied only by the foreground after verification on disk.
+  const char* received = nullptr;
+  Key receivedKey;
+  unsigned receivedBytes = 0;
+  folio::Record<uint32_t> scanCursor;
+  uint32_t startAt = 0;
+  int resumeAt = -1, bookLimit = 0;
+  unsigned bookBytes = 0;
   int article = 0, file = 0;
   bool started = false, wrote = false, namesSaved = false, update = false, didCommit = false;
   bool unread = false, deferred = false;
   bool allowTitles = false, allowPlaces = false, missingTitles = false, missingPlaces = false;
   const char* problem = nullptr;
+  const char* articleWarning = nullptr;
   enum class Stage { Idle, Scan, Commit, Failed };
   std::atomic<Stage> stage{Stage::Idle};
 
@@ -109,6 +119,19 @@ class ReadingExchange : private ReadingCodec {
     bytes += unsigned(n);
     return true;
   }
+  bool skipArticles() {
+    // Article inspection runs before any books. Discard the entire partial
+    // report, including staged article places, and leave Relay's rows intact.
+    // A bad clip or a large inbox must not block a separate book comparison.
+    if (manual && !allowPlaces) return false;
+    local.count = 0;
+    allowTitles = false;
+    deferred = true;
+    articleWarning = problem ? problem : "Check articles on card. Title list kept.";
+    problem = nullptr;
+    articles.reset();
+    return true;
+  }
   bool inspectArticle() {
     Key key;
     key.kind = 'A';
@@ -154,8 +177,9 @@ class ReadingExchange : private ReadingCodec {
     return true;
   }
   bool inspectBook() {
+    const int slot = (file + startAt) % books->count();
     if (!offset) {
-      const char* path = books->path(file);
+      const char* path = books->path(slot);
       const char* ext = strrchr(path, '.');
       if (!ext || strcasecmp(ext, ".epub")) {
         ++file;
@@ -165,23 +189,25 @@ class ReadingExchange : private ReadingCodec {
       uint32_t sig;
       Library::BookMarkers records;
       if (!book.open(path) || !book.identity(path, id, sig) || !records.load(id, sig, place)) return false;
-      // First hash the books already opened here. Only inspect unopened
-      // editions if Relay still has a book place we have not matched.
-      if (bool(place.section) == unread) {
+      // The full scan checks opened books first. A bounded wake visits
+      // its window once and skips unopened books when all marks match.
+      if (manual ? bool(place.section) == unread : !place.section && !remoteBooks) {
         book.close();
         ++file;
         return true;
       }
       if (book.size() > UINT32_MAX) return false;
-      if (!withinBudget(book.size())) {
-        // A position is an independent upsert. Keep *all* unmatched Relay
-        // rows and let smaller, verified editions continue within budget.
+      // Rotate from the first deferred edition on the next wake. Give
+      // one large supported EPUB its own turn rather than skipping it forever.
+      constexpr unsigned normal = 8u * 1024u * 1024u;
+      if (!manual && (book.size() > BookJob::Max || (bookBytes && bookBytes + book.size() > normal))) {
         deferred = true;
-        problem = nullptr;
+        if (resumeAt < 0 && book.size() <= BookJob::Max) resumeAt = slot;
         book.close();
         ++file;
         return true;
       }
+      if (!manual) bookBytes += unsigned(book.size());
       if (!hash->begin()) return false;
     }
     auto amount = unsigned(std::min<uint64_t>(Block, book.size() - offset));
@@ -193,43 +219,73 @@ class ReadingExchange : private ReadingCodec {
     key.kind = 'B';
     if (!hash->end(key.hash)) return false;
     if (remoteBooks && remote.find(key) && !local.find(key)) --remoteBooks;
-    if (!remember(key, file, place)) return false;
+    if (!remember(key, slot, place)) return false;
     book.close();
     ++file;
     offset = 0;
     return true;
   }
+  bool scanDelivery() {
+    // Compare only this file. A broken unrelated article, full card index or
+    // background hash budget cannot prevent the first open resuming a book.
+    BookFile f;
+    char id[30];
+    uint32_t sig;
+    Library::BookMarkers records;
+    if (!local.begin() || !f.open(received) || f.size() != receivedBytes ||
+        !f.identity(received, id, sig) || !records.load(id, sig, place) ||
+        !remember(receivedKey, -1, place)) return false;
+    stage = Stage::Idle;
+    return true;
+  }
   bool scan() {
+    if (received) return scanDelivery();
     if (!started) {
       started = true;
-      if (allowTitles) {
-        folio::Record<Receipt> rec;
-        rec.load("read_titles", 1, published);
-        if (rec.failed() || !names.begin(true) || !titles.begin()) return false;
-      }
       if (allowPlaces) {
         if (books->incomplete() || !local.begin()) return false;
+        bookLimit = books->count();
+        if (!manual && bookLimit) {
+          uint32_t rank = 0, cursor = 0;
+          for (int i = 0; i < bookLimit; ++i) {
+            if (books->openedRank(i) <= rank) continue;
+            rank = books->openedRank(i);
+            startAt = unsigned(i);
+          }
+          // A newly opened edition gets the first turn. Subsequent wakes
+          // keep rotating even when the most recent book fills the budget.
+          if (scanCursor.load("read_cursor", rank, cursor) && cursor < unsigned(bookLimit)) startAt = cursor;
+          if (bookLimit > 150) {
+            bookLimit = 150;
+            deferred = true;
+          }
+        }
         hash.reset(new (std::nothrow) RelayExport::Sha);
         chunk = HalMemory::allocatePsram(Block);
         if (!hash || !chunk) return false;
         for (unsigned i = 0; i < remote.count; ++i)
           if (remote.at(i).key.kind == 'B') ++remoteBooks;
       }
+      if (allowTitles) {
+        folio::Record<Receipt> rec;
+        rec.load("read_titles", 1, published);
+        if (rec.failed() || !names.begin(true) || !titles.begin()) return skipArticles();
+      }
       articles.reset(new (std::nothrow) Inbox);
-      if (!articles) return false;
+      if (!articles) return skipArticles();
       articles->begin();
       articles->open(Inbox::List::Articles);
-      if (!articles->complete()) return false;
-      if (!manual && (articles->listed() > 100 || (allowPlaces && books->count() > 150))) {
+      if (!articles->complete()) return skipArticles();
+      if (!manual && articles->listed() > 100) {
         problem = More;
-        return false;
+        return skipArticles();
       }
       return true;
     }
-    if (article < articles->listed()) return inspectArticle();
+    if (articles && article < articles->listed()) return inspectArticle() || skipArticles();
     if (allowPlaces) {
-      if (file < books->count() && (!unread || remoteBooks)) return inspectBook();
-      if (!unread && remoteBooks) {
+      if (file < bookLimit && (!unread || remoteBooks)) return inspectBook();
+      if (manual && !unread && remoteBooks) {
         unread = true;
         file = 0;
         return true;
@@ -288,7 +344,7 @@ class ReadingExchange : private ReadingCodec {
       wrote = true;
       return articles->place(row.index, before, &row.accepted);
     }
-    const char* path = books->path(row.index);
+    const char* path = received ? received : books->path(row.index);
     BookFile f;
     uint32_t sig;
     char id[30];
@@ -306,15 +362,26 @@ class ReadingExchange : private ReadingCodec {
     scratch.init(work.get(), 768 * 1024);
     fb::Book epub;
     if (epub.open(f, arena, scratch) != Status::Ok || row.accepted.section > epub.spineCount()) return false;
+    // An anchor counts displayed Unicode characters, never bytes. Even
+    // before layout, it cannot exceed the size of the source spine item.
+    const auto* section = epub.spineItem(row.accepted.section - 1);
+    const auto* entry = section && section->href ? epub.zip().find(section->href) : nullptr;
+    if (!entry || row.accepted.anchor > entry->uncompressedSize) {
+      problem = Invalid;
+      return false;
+    }
     return records.apply(row.accepted);
   }
   bool commit() {
     if (visited < local.count) {
       auto& row = local.at(visited++);
       if (!row.keep) {
-        if (review.matches(row.key.kind, row.key.hash, review.revision, row.here, review.remote))
-          snprintf(review.title, sizeof(review.title), "%s",
-                   row.key.kind == 'A' ? articles->listedItem(row.index).title : books->name(row.index));
+        if (review.matches(row.key.kind, row.key.hash, review.revision, row.here, review.remote)) {
+          const auto* title = row.key.kind == 'A' ? articles->listedItem(row.index).title
+                              : received          ? strrchr(received, '/') + 1
+                                                  : books->name(row.index);
+          snprintf(review.title, sizeof(review.title), "%s", title);
+        }
         return true;
       }
       if (!(row.here == row.accepted) && !restore(row)) return false;
@@ -325,6 +392,12 @@ class ReadingExchange : private ReadingCodec {
       Receipt old;
       rec.load("read_titles", 1, old);
       if (!rec.save(next)) return false;
+    }
+    if (!manual && !received && allowPlaces && bookLimit && !scanCursor.failed()) {
+      uint32_t nextSlot = resumeAt >= 0 ? unsigned(resumeAt)
+                          : bookLimit < books->count() ? (startAt + bookLimit) % books->count()
+                                                       : startAt;
+      if (nextSlot != startAt && !scanCursor.save(nextSlot)) return false;
     }
     didCommit = true;
     stage = Stage::Idle;
@@ -372,6 +445,21 @@ class ReadingExchange : private ReadingCodec {
     generation = Inbox::version();
     return true;
   }
+  bool incoming(const RelayItem::BookPath& path, const char* hex, unsigned n) {
+    if (requested || !(choice.consent & State::Progress) || strncmp(path, "/Books/", 7) ||
+        !hex || !BookJob::hex(hex)) return false;
+    received = path;
+    receivedBytes = n;
+    receivedKey.kind = 'B';
+    for (unsigned i = 0; i < 32; ++i)
+      receivedKey.hash[i] = (strchr(RelayConfig::Hex, hex[2 * i]) - RelayConfig::Hex) * 16 +
+                            (strchr(RelayConfig::Hex, hex[2 * i + 1]) - RelayConfig::Hex);
+    choice.consent = State::Progress;
+    return true;
+  }
+  bool placesChecked() const {
+    return didCommit && allowPlaces && !received && !review.kind && !deferred && !problem;
+  }
   void poll() {
     const Stage task = stage.load();
     if (task != Stage::Scan && task != Stage::Commit) return;
@@ -391,7 +479,9 @@ class ReadingExchange : private ReadingCodec {
     if (wrote) active->placesChanged();
     ui.conflict.decision = State::Undecided;
     if (deliveryOnly) return "This link receives files only. Use your primary Classic.";
-    if (didCommit && allowPlaces) ui.conflict = review;
+    if (didCommit && allowPlaces && (review.kind || (!received && !deferred) ||
+        (received && ui.conflict.kind == 'B' && !memcmp(ui.conflict.hash, receivedKey.hash, 32))))
+      ui.conflict = review;
     if (problem) return problem;
     if (code == 409) return "Relay changed. Sync again to compare.";
     if (code == 403 || missingPlaces || missingTitles)
@@ -401,6 +491,8 @@ class ReadingExchange : private ReadingCodec {
     if (code == 413) return "No room in Relay. Check your library.";
     if (!didCommit || code != 204) return "Reading sync incomplete. Try again.";
     if (ui.conflict.kind) return Conflict;
+    if (articleWarning) return articleWarning;
+    if (received) return "This book’s place checked. Sync now checks all.";
     if (deferred) return "Some books skipped. Sync now checks all.";
     if (allowTitles && allowPlaces) return "Article titles and places up to date.";
     return allowTitles ? "Article titles up to date." : "Reading places up to date.";

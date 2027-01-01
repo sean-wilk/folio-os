@@ -123,6 +123,9 @@ struct BookJob {
     char name[144];
     destination(name);
     if (Storage.exists(name)) return verified(name, digest, bytes);
+#if FOLIO_DAILY
+    if (!face) Library::clearDelivery(name);
+#endif
     if (!face) {
       if (!Storage.ensureDirectoryExists("/Books")) return false;
       BookFile f;

@@ -13,6 +13,8 @@ Folio is a quiet reader for EPUB and TXT. Your books stay on your microSD card. 
 
 Paper works without a phone or an account. Daily works locally too. To link a hosted library, open **Menu → Folio Relay → Sign in to Folio**. Scan the QR with your phone or type the code in a browser. This requires a compatible Relay deployment. The regular Bluetooth setup stays available. There is no built-in private weather or brief endpoint in this edition. Daily can receive a prepared brief over Bluetooth. Wi-Fi supports book downloads and a linked Relay. Card contents are readable to anyone with the card. Read [what is shared and how to turn it off](core/MOBILE-LIBRARY.md) before linking.
 
+With the matching 1.6 Relay and companion, choose **All books** on your main Classic for new EPUBs on wake. Allow reading places separately to continue an EPUB on the web, Android or Classic. [See what syncs and how to keep a book local](core/MOBILE-LIBRARY.md).
+
 Already installed Daily? [Link your Classic and check your first reading sync](LINKING.md). Use **Menu → Wi-Fi** to scan for a hotspot or router and manage up to six saved networks. The guide covers changing networks, linking libraries and self-hosted setup.
 
 ## Before connecting a reader

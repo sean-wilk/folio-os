@@ -91,7 +91,10 @@ struct RelayItem {
     return true;
   }
 
-  bool publish(const RelayConfig& config, const Library* books) const {
+  using BookPath = char[192];
+  bool publish(const RelayConfig& config, const Library* books, BookPath* verified = nullptr, bool* created = nullptr) const {
+    if (created) *created = false;
+    if (verified) (*verified)[0] = 0;
     if (article) return saveArticle();
     // Only locally chosen paths. Retain the phone's edition suffix and parser.
     BookJob job;
@@ -104,12 +107,19 @@ struct RelayItem {
     }
     if (!used) strcpy(job.title, "Book");
     int i = books ? BookShelf::find(*books, digest) : -1;
-    if (i >= 0 && BookJob::verified(books->path(i), digest, bytes))
-      return BookJob::verified(Stage, digest, bytes);
-    if (!job.commit(Stage)) return false;
+    if (i >= 0 && BookJob::verified(books->path(i), digest, bytes)) {
+      if (!BookJob::verified(Stage, digest, bytes)) return false;
+      if (verified) snprintf(*verified, sizeof(*verified), "%s", books->path(i));
+      return true;
+    }
     char name[144];
     job.destination(name);
-    return BookJob::verified(name, digest, bytes);
+    const bool existed = Storage.exists(name);
+    if (!job.commit(Stage)) return false;
+    if (!BookJob::verified(name, digest, bytes)) return false;
+    if (created) *created = !existed;
+    if (verified) snprintf(*verified, sizeof(*verified), "%s", name);
+    return true;
   }
 
  private:

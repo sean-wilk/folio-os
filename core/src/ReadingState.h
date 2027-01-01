@@ -27,6 +27,8 @@ struct ReadingState {
              remote == there;
     }
   } conflict;
+  // Last successful full comparison, separate from delivery or Bluetooth.
+  char checked[24]{};
   uint8_t consent = 0;
   const char* result = nullptr;
 };

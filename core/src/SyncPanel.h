@@ -51,6 +51,7 @@ struct SyncPanel {
   WifiPanel wifi;
   Activation activation;
   RelayReview relayReview;
+  char relayChecked[24]{};
   const char* relayResult = nullptr;
   bool relayEnabled() const { return relayReady && !relayPaused; }
   bool hasRelay() const { return relayStored || relayCard; }

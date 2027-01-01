@@ -13,6 +13,7 @@ class ReadingTools {
     Books,
     Articles,
     Remove,
+    RemoveBook,
     History,
     Privacy,
     Reset,
@@ -63,6 +64,7 @@ class ReadingTools {
   unsigned pending = 0;
   char pendingTitle[80]{};
   int row = 0, total = 0, marked = 0;
+  unsigned removalVersion = 0;
   ReadingPeriod period;
   folio::Record<uint8_t> rangePrefs;
   uint8_t savedRange = ReadingPeriod::Year;
@@ -74,7 +76,7 @@ class ReadingTools {
   Library& lib;
   SyncPanel& sync;
   static constexpr const char* menu[] = {"Sync selected items", "Downloads",       "Folio Relay",
-                                         "Reading style",       "Delete articles", "Delete books",
+                                         "Reading style",       "Remove articles", "Remove books",
                                          "Reading history"};
   enum RelayRow { Check, Pause, Unlink, Link, Places, Copies, Skip };
   RelayRow relayRow(int i) const {
@@ -116,6 +118,7 @@ class ReadingTools {
   void choose(bool books) {
     if (!books) home.inbox.open(Inbox::List::Articles);
     total = books ? lib.count() : home.inbox.listed();
+    removalVersion = lib.version();
     marked = 0;
     if (!total) {
       notice = books ? "No books on this card." : "No saved articles.";
@@ -136,10 +139,16 @@ class ReadingTools {
       return;
     }
     if (k != Key::Open) {
-      row = move(row, article || (book && lib.current()->epub()) ? 4 : 3, k);
+      row = move(row, book && lib.current()->epub() ? 5 : article ? 4 : 3, k);
       return;
     }
     if (row == 3 && book && lib.current()->epub()) {
+      removalVersion = lib.version();
+      pending = lib.selection();
+      show(RemoveBook);
+      return;
+    }
+    if (row == 4 && book && lib.current()->epub()) {
       show(Chapters);
       row = lib.chapterMenu();
       return;
@@ -474,6 +483,35 @@ class ReadingTools {
       else row = move(row, r->sections(), k);
       return;
     }
+    if (view == RemoveBook) {
+      if (k == Key::Back || (k == Key::Open && row == 0)) return show(Style);
+      if (k != Key::Open) {
+        row = move(row, 2, k);
+        return;
+      }
+      if (!lib.current() || removalVersion != lib.version() || pending != unsigned(lib.selection()) ||
+          sync.relayBusy || d.busy()) {
+        show(lib.current() ? Style : Hub);
+        notice = "Book kept. Finish syncing and try again.";
+        return;
+      }
+      lib.close();
+      bool ok = lib.erase(int(pending));
+      home.rescan(lib);
+      if (ok) show(Closed);
+      else {
+        show(Hub);
+        notice = "Could not remove book. Check the card.";
+      }
+      return;
+    }
+    if ((view == Books || (view == Remove && origin == Books)) &&
+        (lib.version() != removalVersion || sync.relayBusy || d.busy())) {
+      selected.reset();
+      show(Hub);
+      notice = "Library changed. Review the books again.";
+      return;
+    }
     if (view == Books || view == Articles) {
       if (k == Key::Back) {
         selected.reset();
@@ -513,7 +551,7 @@ class ReadingTools {
         home.rescan(lib);
         home.inbox.refresh();
         show(Hub);
-        notice = failures ? "Some copies remain. Check the card." : "Deleted from this Classic.";
+        notice = failures ? "Some copies remain. Check the card." : "Removed from this Classic.";
       }
       return;
     }
@@ -627,6 +665,16 @@ class ReadingTools {
       history.paint(c, period, setting.paused);
       return;
     }
+    if (view == RemoveBook) {
+      pageTitle(c, "Remove from device?");
+      if (lib.current()) c.text(24, 212, 25, lib.name(lib.selection()), 432, 3, true);
+      c.text(24, 340, 22, "Removes this file from the Classic. Any copy already in Relay or on your phone stays there.", 432, 4);
+      c.text(24, 476, 20, "Make sure you have another copy. This cannot be undone.", 432, 3);
+      c.item(572, "Keep book", row == 0, 62);
+      c.item(645, "Remove from device", row == 1, 62);
+      c.hints("Select", "Cancel");
+      return;
+    }
     if (view == Remove || view == Reset || view == Cancel) {
       pageTitle(c, view == Reset ? "Clear year?" : view == Cancel ? "Cancel request?" : "Delete copies?");
       if (view == Remove)
@@ -640,7 +688,7 @@ class ReadingTools {
       c.text(24, 452, 23,
              view == Reset ? "This cannot be undone. Your books and articles stay on the "
                              "card."
-                           : "This cannot be undone. Your phone copies stay in Library.",
+                           : "Only removes files from this card. Any Relay and phone copies stay. This cannot be undone.",
              432, 4);
       c.hints(view == Reset ? "Clear" : view == Cancel ? "Remove" : "Delete", "Cancel", nullptr, nullptr);
       return;
@@ -677,7 +725,9 @@ class ReadingTools {
              all ? "Share the title list and copy current and future EPUBs to your library over Wi-Fi."
                  : "Share the title list. Only books you choose or already queued will be copied to Relay.",
              432, 4);
-      c.text(24, 409, 21, "Books stay on this card. Download other books from Browse Relay when you want them.", 432, 4);
+      c.text(24, 409, 21,
+             all ? "New books in Relay arrive on wake over Wi-Fi. Reading places have their own switch in Reading sync."
+                 : "Books stay on this card. Choose Browse Relay for downloads.", 432, 4);
       c.text(24, 558, 19, "Encrypted EPUBs up to 16 MiB each. Only share books you can copy.", 432, 3);
       c.hints("Confirm", "Cancel", nullptr, nullptr);
       return;
@@ -699,7 +749,7 @@ class ReadingTools {
              : row == 0 && setting.remote.ceiling < BookMode::All ? "Allow All books in Devices on the web, then use Check now."
              : row == 0 && setting.needsReview() && setting.remote.mode == BookMode::All
                  ? "Press Select, then Confirm to copy all supported EPUBs to Relay."
-             : row == 0 ? "Copy current and new EPUBs to Relay. Check now scans your bookshelf."
+             : row == 0 ? "Copy EPUBs to Relay. New Relay books arrive over Wi-Fi unless marked Cloud only."
              : row == 1 ? "Share titles. Only copy EPUBs you pick."
              : row == 2 ? "Stop book uploads. Keep existing copies and receive books you send."
              : row == 3 ? "Pick a single EPUB to save in Relay."
@@ -816,8 +866,7 @@ class ReadingTools {
                       "place to keep.",
              432, 5);
       c.text(24, 542, 21,
-             "On the web, allow it in Reader → Reading sync. Checks use Relay over Wi-Fi. You can turn it "
-             "off here.",
+             "In your web library, open Devices, select your reader and allow sharing. Choose Sync now on this reader.",
              432, 6);
       c.hints("Allow", "Cancel", nullptr, nullptr);
       return;
@@ -829,8 +878,8 @@ class ReadingTools {
       c.text(24, 200, 25, item.title, 432, 3, true);
       auto line = [&](int y, const char* name, const ReadingPlace& p) {
         if (item.kind == 'B')
-          snprintf(label, sizeof(label), "%s    Ch %u  ·  Page %u", name, unsigned(p.section),
-                   unsigned(p.page));
+          snprintf(label, sizeof(label), "%s    Section %u  ·  Char %lu", name, unsigned(p.section),
+                   (unsigned long)p.anchor);
         else
           snprintf(label, sizeof(label), "%s    %u%% through", name,
                    item.extent ? unsigned(uint64_t(p.anchor) * 100 / item.extent) : 0);
@@ -859,9 +908,13 @@ class ReadingTools {
       c.item(372, places ? "Reading places    ·    On" : "Reading places    ·    Off", row == 1, 62);
       c.item(442, "Sync now", row == 2, 62);
       if (reading.conflict.kind) c.item(512, "Review changes", row == 3, 62);
-      c.text(24, 620, 20,
+      if (places && *reading.checked) {
+        snprintf(label, sizeof(label), "Last full check   %s", reading.checked);
+        c.text(24, 601, 18, label, 432);
+      }
+      c.text(24, 630, 20,
              row == 0   ? "Share the article list from this card. Text and images stay on the reader."
-             : row == 1 ? "Resume books and articles over Wi-Fi. Conflicting places wait for review."
+             : row == 1 ? "Resume on web, Android and Classic. Close your book before syncing over Wi-Fi."
              : row == 2 && titles ? "Full scan. Replaces the shared list with this card’s article titles."
              : row == 2           ? "Check the whole card. A large library can take longer."
                                   : "Choose which place to keep, or leave both as they are.",
@@ -903,10 +956,13 @@ class ReadingTools {
       snprintf(label, sizeof(label), "%s    ·    %s", sync.relayState(),
                sync.relayStored ? "Reader link" : "Card link");
       c.text(24, 198, 26, label, 432, 1, true);
-      c.text(24, 237, 19,
-             sync.relayOwnWifi ? "Wi-Fi from the card"
-             : sync.linked     ? "Saved reader Wi-Fi"
-                               : SyncPanel::WifiHelp);
+      if (*sync.relayChecked && (sync.linked || sync.relayOwnWifi)) {
+        snprintf(label, sizeof(label), "Last Relay check   %s", sync.relayChecked);
+        c.text(24, 237, 19, label);
+      } else c.text(24, 237, 19,
+                    sync.relayOwnWifi ? "Wi-Fi from the card"
+                    : sync.linked     ? "Saved reader Wi-Fi"
+                                      : SyncPanel::WifiHelp);
       c.text(24, 278, 20, sync.relayResult ? sync.relayResult : "Check for new books and deliveries.", 432, 2);
       const int rows = (sync.deliveryOnly ? 4 : 6) + int(sync.relayCanSkip);
       if (row >= rows) row = 0;
@@ -918,7 +974,10 @@ class ReadingTools {
       else strcpy(label, "Share books…");
       const char* choices[] = {"Check now", sync.relayPaused ? "Resume Relay" : "Pause Relay",
                                "Disconnect…", sync.bookSync.remote.revision ? "Change library…" : "Sign in to Folio",
-                               reading.conflict.kind ? "Reading sync   ·   Review" : "Reading sync…", label, "Try next"};
+                               reading.conflict.kind ? "Reading sync   ·   Review"
+                               : (reading.consent & ReadingState::Progress) ? "Reading sync   ·   Places on"
+                                                                           : "Reading sync   ·   Places off",
+                               label, "Try next"};
       for (int i = 0; i < rows; ++i) c.item(320 + 49 * i, choices[relayRow(i)], row == i, 45);
       const auto selectedRow = relayRow(row);
       if (sync.deliveryOnly) {
@@ -970,13 +1029,17 @@ class ReadingTools {
                                       : "Loose");
       c.item(255, label, row == 1);
       c.item(335, BookJob::faceName(setting.face), row == 2);
-      if (epub) c.item(415, "Chapters", row == 3);
+      if (epub) {
+        c.item(415, "Remove from device…", row == 3);
+        c.item(495, "Chapters", row == 4);
+      }
       else if (home.inbox.proseOpen()) c.item(415, "Delete article…", row == 3);
       auto& f = custom ? custom->chain : lib.current() ? c.fonts : c.prose ? *c.prose : c.fonts;
       int px = lib.current() ? lib.current()->position().size : setting.px;
       const char* line = "A quiet moment to read.";
-      c.run(f, 27, 557, px, line, line + strlen(line));
-      help = epub && row == 3 ? "Choose a chapter from the book’s contents."
+      c.run(f, 27, epub ? 616 : 557, px, line, line + strlen(line));
+      help = epub && row == 3 ? "Remove this file from the Classic. Any Relay copy stays."
+             : epub && row == 4 ? "Choose a chapter from the book’s contents."
                               : "Select cycles through choices. Back saves your place.";
     } else if (view == Privacy) {
       pageTitle(c, "History options");
@@ -1001,8 +1064,8 @@ class ReadingTools {
       }
       help = !sync.linked && !sync.relayEnabled() ? SyncPanel::WifiHelp : d.message;
     } else {
-      pageTitle(c, view == Books ? "Delete books" : "Delete articles");
-      snprintf(label, sizeof(label), "Review deletion     ·    %d", marked);
+      pageTitle(c, view == Books ? "Remove books" : "Remove articles");
+      snprintf(label, sizeof(label), "Review removal     ·    %d", marked);
       c.item(161, label, !row, 61);
       c.item(230, marked == total ? "Unmark all" : "Select all", row == 1, 61);
       for (int i = std::max(0, row - 2) / 5 * 5, y = 310; i < total && y < 640; i++, y += 66) {
@@ -1010,7 +1073,7 @@ class ReadingTools {
         c.text(85, y + 37, 21, view == Books ? lib.name(i) : home.inbox.listedItem(i).title, 354);
         if (row == i + 2) c.outline(24, y, 432, 62);
       }
-      help = "Mark items, then choose Review deletion.";
+      help = "Mark items, then choose Review removal.";
     }
     if (notice || help) c.text(24, 683, 19, notice ? notice : help, 430, 2);
     c.hints("Select", "Back");
