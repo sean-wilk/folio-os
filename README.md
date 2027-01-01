@@ -13,6 +13,8 @@ Folio is a quiet reader for EPUB and TXT. Your books stay on your microSD card. 
 
 Paper works without a phone or an account. Daily works locally too. Its pairing QR opens the [public companion](https://folio-relay-production-a67bb8aa.up.railway.app/). Access to a hosted library is separate. There is no built-in private weather or brief endpoint in this edition. Daily can receive a prepared brief over Bluetooth. Wi-Fi supports book downloads and a linked Relay. Card contents are readable to anyone with the card. Read [what is shared and how to turn it off](core/MOBILE-LIBRARY.md) before linking.
 
+Already installed Daily? [Link your Classic and check your first reading sync](LINKING.md). The guide also explains why the hosted pilot asks for a recovery file and how to remember a private browser.
+
 ## Before connecting a reader
 
 **This experimental USB utility has been tested on simulated flash. A physical install and interrupted-write recovery using this exact utility still need validation.** Replacing the active app can leave the reader unable to boot normally. There is no spare application slot for rollback. Use a spare device if available.
