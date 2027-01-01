@@ -17,6 +17,7 @@
 #include <NetworkClientSecure.h>
 #include <Preferences.h>
 #include <WiFi.h>
+#include "WifiStation.h"
 #include <atomic>
 #include <esp_random.h>
 #include <host/ble_store.h>
@@ -47,7 +48,17 @@ class Radio : public BLECharacteristicCallbacks, public BLESecurityCallbacks, pu
   static constexpr const char* Feed = "";  // Optional direct day-feed integration is disabled in the public build.
   static constexpr bool HasDayFeed = Feed[0] != 0;
   Preferences prefs;
-  NetworkKey network{};
+  WifiProfiles network;
+  struct WifiCheck {
+    WifiEntry test;
+    WifiSurvey survey;
+    bool scanning = false, ok = false;
+    ~WifiCheck() {
+      volatile char* p = test.password;
+      for (size_t i = 0; i < sizeof(test.password); ++i) p[i] = 0;
+    }
+  };
+  std::unique_ptr<WifiCheck> wifiCheck;
   BookPull filePull;
   RelayPull direct;
   std::unique_ptr<ActivationTask> activation;
@@ -727,16 +738,11 @@ class Radio : public BLECharacteristicCallbacks, public BLESecurityCallbacks, pu
       if (ok && result.day) updateRevision(result.utc);
       ack = ok ? "saved" : "failed";
     } else if (packet.kind == 'C') {
-      NetworkKey next{};
-      ok = storage && next.parse(packet.bytes.get(), packet.length) &&
-           prefs.putBytes("wifi", &next, sizeof(next)) == sizeof(next);
-      if (ok) {
-        network = next;
-        ui.linked = true;
-        wifiState = 'L';
-        blocked = false;
-        interval = 0;
-      }
+      NetworkKey sent{};
+      auto next = network;
+      ok = storage && sent.parse(packet.bytes.get(), packet.length) && next.provision(sent) &&
+           network.replace(prefs, next);
+      if (ok) wifiChanged(ui);
       ack = ok ? "linked" : "failed";
     } else {
       ok = transfer.save(packet.bytes.get(), packet.length);
@@ -745,6 +751,8 @@ class Radio : public BLECharacteristicCallbacks, public BLESecurityCallbacks, pu
     interrupted = false;
     if (!returning && packet.kind != 'P' && packet.kind != 'M' && packet.kind != 'K')
       ui.notice = PhoneNotice::receipt(packet.kind, ok, result.day, result.sky, ack);
+    if (packet.kind == 'C' && !ok && network.count == WifiProfiles::Max)
+      ui.notice = {"Wi-Fi not saved", "Check details or forget a network in Menu > Wi-Fi.", true};
     record(!ok                  ? Event::SaveFailed
            : packet.kind == 'T' ? Event::ClockSaved
            : packet.kind == 'A' ? Event::AppSaved
@@ -984,13 +992,18 @@ class Radio : public BLECharacteristicCallbacks, public BLESecurityCallbacks, pu
     WiFi.persistent(false);
     WiFi.mode(WIFI_STA);
     WiFi.setAutoReconnect(false);
-    const auto& net = r->direct.running && r->direct.config.wifi.valid() ? r->direct.config.wifi : r->network;
-    WiFi.begin(net.ssid, net.password);
-    const auto start = millis();
-    // Away from home let the remembered phone take over promptly.
-    const auto joinBudget = r->direct.running ? r->direct.joinBudget : 12000u;
-    while (!r->cancelPull.load() && WiFi.status() != WL_CONNECTED && millis() - start < joinBudget) delay(60);
-    if (!r->cancelPull.load() && WiFi.status() == WL_CONNECTED) {
+    WifiStation station{r->cancelPull};
+    // Card-provided credentials remain scoped to that card's Relay.
+    bool joined = false;
+    if (r->wifiCheck) {
+      auto& job = *r->wifiCheck;
+      job.ok = job.scanning ? station.scan(job.survey, r->network) : station.join(job.test, 0, 12000u);
+    } else if (r->direct.running && r->direct.config.wifi.valid()) {
+      joined = station.join(r->direct.config.wifi, 0, r->direct.joinBudget);
+    } else {
+      joined = joinSaved(station, r->network, r->direct.running ? r->direct.joinBudget : 12000u);
+    }
+    if (!r->cancelPull.load() && joined) {
       if (r->activation) r->runActivation();
       else if (r->direct.running) {
         if (Serial) Serial.printf("relay wifi at %u ms\n", unsigned(millis()));
@@ -1010,6 +1023,89 @@ class Radio : public BLECharacteristicCallbacks, public BLESecurityCallbacks, pu
     WiFi.mode(WIFI_OFF);
     r->finished.store(true);
     vTaskDelete(nullptr);
+  }
+  void wifiChanged(SyncPanel& ui) {
+    ui.wifi.sync(network);
+    ui.linked = network.count != 0;
+    ui.message = ui.linked ? "Manage saved networks in Wi-Fi." : "Save a network in Wi-Fi.";
+    wifiState = ui.linked ? 'L' : 'U';
+    blocked = false;
+    lastMissedWifi = 0;
+    direct.attempted = false;
+    interval = 0;
+  }
+  bool wifiTick(SyncPanel& ui, bool transferring) {
+    auto& w = ui.wifi;
+    if (wifiCheck) {
+      if (w.cancel) cancelPull = true;
+      if (!finished.load()) return false;
+      auto job = std::move(wifiCheck);
+      fetching = false;
+      if (w.cancel) {
+        w.clearPassword();
+        w.cancel = false;
+        w.view = job->scanning ? WifiPanel::List : WifiPanel::Detail;
+      } else if (job->scanning) w.scanned(job->survey, job->ok);
+      else if (!job->ok) w.finish("Could not join. Check your password and signal. Saved networks are unchanged.");
+      else {
+        auto next = network;
+        if (!next.put(job->test) || !network.replace(prefs, next)) w.finish("Joined, but could not save the network.");
+        else {
+          wifiChanged(ui);
+          w.finish("Joined and saved as first choice. Folio will reconnect for sync.");
+        }
+      }
+      return true;
+    }
+    if (w.removing) {
+      auto next = network;
+      if (!storage || !next.erase(w.input.ssid) || !network.replace(prefs, next))
+        w.finish("Could not forget this network. Try again.");
+      else {
+        wifiChanged(ui);
+        w.finish("Network forgotten. Your Relay link is unchanged.");
+      }
+      return true;
+    }
+    if (w.view != WifiPanel::Scanning && w.view != WifiPanel::Joining) return false;
+    if (w.cancel) {
+      w.clearPassword();
+      w.cancel = false;
+      w.view = WifiPanel::List;
+      return true;
+    }
+    if (transferring || ui.transferring || ui.pairing || direct.manual ||
+        (server && server->getConnectedCount())) {
+      w.finish("Finish the current transfer or disconnect Bluetooth, then try again.");
+      return true;
+    }
+    if (!storage) {
+      w.finish("Settings unavailable. Restart your Classic.");
+      return true;
+    }
+    wifiCheck.reset(new (std::nothrow) WifiCheck);
+    if (wifiCheck) {
+      auto& job = *wifiCheck;
+      job.scanning = w.view == WifiPanel::Scanning;
+      if (!job.scanning) {
+        const int at = network.index(w.input.ssid);
+        job.test = !*w.input.password && at >= 0 ? network.items[at] : w.input;
+        w.clearPassword();
+        if (!job.test.valid()) {
+          wifiCheck.reset();
+          w.finish("Check the network name and password.");
+          return true;
+        }
+      }
+      cancelPull = false;
+      finished = false;
+      fetching = xTaskCreate(run, "folio-wifi", 12288, this, 1, nullptr) == pdPASS;
+    }
+    if (!fetching) {
+      wifiCheck.reset();
+      w.finish("Not enough memory. Wake the Classic and retry.");
+    }
+    return true;
   }
   void startActivation(SyncPanel& ui, bool transferring) {
     auto& login = ui.activation;
@@ -1569,6 +1665,7 @@ class Radio : public BLECharacteristicCallbacks, public BLESecurityCallbacks, pu
   bool downloading() const { return pullingFile || direct.running; }
   bool phoneDownload() const { return pullingFile; }
   void closeStage() {
+    if (wifiCheck) cancelPull = true;
     if (activation) {
       cancelPull = true;
       auto pending = ActivationTask::Pending;
@@ -1634,10 +1731,10 @@ class Radio : public BLECharacteristicCallbacks, public BLESecurityCallbacks, pu
     currentMode.store(ui.plan.mode());
     dayRevision.store(prefs.getUInt("auto-day", 0));
     lastSaved = prefs.getUInt("auto-last", 0);
-    if (storage && prefs.getBytesLength("wifi") == sizeof(network) &&
-        prefs.getBytes("wifi", &network, sizeof(network)) == sizeof(network) && network.valid()) {
+    if (storage && network.load(prefs)) {
+      ui.wifi.sync(network);
       ui.linked = true;
-      ui.message = "Change Wi-Fi in Reader on phone or web.";
+      ui.message = "Manage saved networks in Wi-Fi.";
     }
     if (storage && prefs.getBytesLength("phone") == sizeof(remembered) &&
         prefs.getBytes("phone", &remembered, sizeof(remembered)) == sizeof(remembered) &&
@@ -1665,6 +1762,7 @@ class Radio : public BLECharacteristicCallbacks, public BLESecurityCallbacks, pu
     const auto action = ui.action;
     ui.action = Action::None;
     if (activation) return activationTick(ui, action);
+    if (wifiCheck) return wifiTick(ui, transfer.active());
     if (action == Action::SignIn) {
       startActivation(ui, transfer.active());
       return true;
@@ -1821,6 +1919,7 @@ class Radio : public BLECharacteristicCallbacks, public BLESecurityCallbacks, pu
       ui.message = "Finishing the current Wi-Fi check.";
       return true;
     }
+    if (ui.wifi.showing()) return wifiTick(ui, transfer.active());
     const bool early = FirstBeacon::eligible(firstBeacon, ui.plan.mode(), ui.downloads.count());
     if (action == Action::Pair) {
       ui.notice = {};
@@ -1832,15 +1931,6 @@ class Radio : public BLECharacteristicCallbacks, public BLESecurityCallbacks, pu
       ui.notice = {};
       ui.message = forgetPhones(ui) ? "Phones forgotten. Forget Folio on Android too."
                                     : "Could not clear all phones. Try again.";
-    } else if (action == Action::Forget) {
-      ui.notice = {};
-      if (storage && prefs.remove("wifi")) {
-        network = {};
-        ui.linked = false;
-        blocked = false;
-        wifiState = 'U';
-        ui.message = "Key removed. Revoke it on your phone.";
-      } else ui.message = "Could not clear network settings.";
     } else if (action == Action::Pull) {
       start(ui);
     } else if (quiet && !transfer.active() && ui.linked && queue->count() &&

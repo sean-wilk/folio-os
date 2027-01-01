@@ -956,12 +956,10 @@ static void apps() {
   panel.action = SyncPanel::Action::None;
   press(K::Right);
   press(K::Open);
-  assert(panel.confirm);
+  assert(panel.wifi.view == WifiPanel::Scanning);
+  panel.wifi.scanned(WifiSurvey{}, true);
   press(K::Back);
-  assert(!panel.confirm && panel.action == SyncPanel::Action::None);
-  press(K::Open);
-  press(K::Open);
-  assert(panel.action == SyncPanel::Action::Forget);
+  assert(!panel.wifi.showing() && panel.visible && panel.action == SyncPanel::Action::None);
   panel = SyncPanel{};
   assert(!panel.visible);
   // An intentionally long synthetic timeout exercises the diagnostic line.
@@ -1067,6 +1065,7 @@ static void apps() {
   std::cout << "PASS · Example and card agent data, corrupt inputs, bundled "
                "and imported shelf, app state\n";
 }
+#include "wifi.h"
 static void homesTest(const std::vector<uint8_t>& font, const std::vector<uint8_t>& serif) {
   fs::create_directory(Storage.mount + "/Folio");
   auto boot = [&](Session& s) {
@@ -1075,6 +1074,7 @@ static void homesTest(const std::vector<uint8_t>& font, const std::vector<uint8_
   auto sequence = [](std::initializer_list<K> keys) {
     for (K k : keys) press(k);
   };
+  wifiTests();
   // A reader without an account, Wi-Fi, books or a brief.
   Session empty;
   boot(empty);
@@ -1250,7 +1250,42 @@ static void homesTest(const std::vector<uint8_t>& font, const std::vector<uint8_
   frame("menu-relay");
   sequence({K::Back, K::Left});
   assert(!session.homes.inTools() && frame() == mainMenu);
+  sequence({K::Right, K::Right, K::Open});
+  auto& picker = phoneUI.wifi;
+  assert(picker.view == WifiPanel::Scanning);
+  frame("wifi-scan");
+  WifiProfiles profiles;
+  assert(profiles.put({"Garden studio", "fixture-L1"}) && profiles.put({"Apartment", "fixture-F4"}));
+  picker.sync(profiles);
+  WifiSurvey survey;
+  survey.add(profiles, "Apartment", -60, 6, WifiSurvey::Personal);
+  survey.add(profiles, "Garden studio", -72, 11, WifiSurvey::Personal);
+  survey.add(profiles, "Mobile hotspot", -68, 11, WifiSurvey::Personal);
+  survey.add(profiles, "Station guest", -43, 1, WifiSurvey::Open);
+  picker.scanned(survey, true);
+  frame("wifi-nearby");
+  press(K::Down);
+  frame("wifi-saved-list");
+  press(K::Open);
+  frame("wifi-detail");
   sequence({K::Left, K::Open});
+  assert(picker.view == WifiPanel::Forget && !picker.removing);
+  frame("wifi-forget");
+  sequence({K::Back, K::Back, K::Up, K::Right, K::Right, K::Open, K::Open});
+  assert(picker.view == WifiPanel::Typing);
+  for (int i = 0; i < 8; ++i) press(K::Open);
+  frame("wifi-keys");
+  sequence({K::Up, K::Open});
+  assert(picker.view == WifiPanel::Joining && !strcmp(picker.input.password, "aaaaaaaa"));
+  picker.finish("Joined and saved as first choice. Folio will reconnect for sync.");
+  assert(!*picker.input.password);
+  frame("wifi-joined");
+  sequence({K::Open, K::Right, K::Open});
+  assert(picker.view == WifiPanel::Result && !picker.known());
+  sequence({K::Back, K::Back});
+  assert(!picker.showing() && !phoneUI.visible);
+  picker = WifiPanel{};
+  sequence({K::Left, K::Left, K::Left, K::Open});
   assert(phoneUI.updates && phoneUI.plan.mode() == 'W');
   frame("on-wake");
   sequence({K::Left, K::Open});
@@ -1396,7 +1431,7 @@ static void homesTest(const std::vector<uint8_t>& font, const std::vector<uint8_
   press(K::Back);
   assert(!session.home.inbox.article(true));
 
-  sequence({K::Back, K::Right, K::Right, K::Open});
+  sequence({K::Back, K::Right, K::Right, K::Right, K::Open});
   assert(session.daily.shelfView());
   frame("apps");
   press(K::Up);
@@ -1405,7 +1440,7 @@ static void homesTest(const std::vector<uint8_t>& font, const std::vector<uint8_
   frame("menu-pinned");
   sequence({K::Back, K::Back, K::Left, K::Open});
   assert(session.daily.shelfView() && session.daily.shelfView()->inApp());
-  sequence({K::Back, K::Back, K::Back, K::Right, K::Right, K::Right, K::Open});
+  sequence({K::Back, K::Back, K::Back, K::Right, K::Right, K::Right, K::Right, K::Open});
   frame("games-list");
   sequence({K::Open, K::Back, K::Right, K::Open});
   assert(session.daily.inGame());
@@ -1431,12 +1466,12 @@ static void homesTest(const std::vector<uint8_t>& font, const std::vector<uint8_
   frame("apps-three-tabs");
   press(K::Down);
   assert(session.inLibrary());
-  sequence({K::Back, K::Right, K::Right, K::Right, K::Right, K::Open, K::Right, K::Open, K::Back, K::Back, K::Up});
+  sequence({K::Back, K::Right, K::Right, K::Right, K::Right, K::Right, K::Open, K::Right, K::Open, K::Back, K::Back, K::Up});
   frame("games");
   testHighlights(2);
   press(K::Open);
   assert(session.daily.inGame());
-  sequence({K::Back, K::Back, K::Right, K::Right, K::Right, K::Right, K::Open, K::Left, K::Open});
+  sequence({K::Back, K::Back, K::Right, K::Right, K::Right, K::Right, K::Right, K::Open, K::Left, K::Open});
   assert(session.homes.classic() && session.daily.pins.list.count == 1);
   Session classic;
   boot(classic);
@@ -2777,7 +2812,7 @@ int main(int argc, char** argv) {
   std::vector<uint8_t> serif(std::istreambuf_iterator<char>{serifInput}, {});
   assert(session.addSerif(serif.data(), serif.size()));
   // Replay every 0.3.9 scenario via the real, reversible layout switch.
-  for (auto k : {K::Back, K::Right, K::Right, K::Right, K::Right, K::Open, K::Left, K::Open}) press(k);
+  for (auto k : {K::Back, K::Right, K::Right, K::Right, K::Right, K::Right, K::Open, K::Left, K::Open}) press(k);
   assert(session.homes.classic());
   apps();
   press(K::Right);

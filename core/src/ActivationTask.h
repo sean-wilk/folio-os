@@ -16,7 +16,7 @@ struct ActivationTask {
   ActivationCode code;
   char comparison[7]{};
   PhonePacket packet;
-  const char* error = "Could not join Wi-Fi. Check the network and try again.";
+  const char* error = "Could not join Wi-Fi. Open Menu > Wi-Fi to choose a network.";
   bool acknowledged = false;
 
   ~ActivationTask() { packet.reset(); }

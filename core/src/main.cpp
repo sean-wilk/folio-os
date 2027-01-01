@@ -171,6 +171,8 @@ void dispatch(core::Press press) {
 #endif
   auto key = session.map(press.key);
 #if FOLIO_DAILY
+  // Button traces would disclose a password typed with the on-screen keyboard.
+  const bool privateInput = session.daily.sync.wifi.showing();
   const auto& activation = session.daily.sync.activation;
   if (key == core::Key::Open && activation.phase == core::Activation::Review && !activation.accepts(press.at))
     return;
@@ -225,6 +227,9 @@ void dispatch(core::Press press) {
 #if FOLIO_DAILY
   if (previous >= 0 && core::horizontal(key) && session.focus() >= 0 && session.focus() / 6 == previous / 6)
     info.focus = {wait, draw, panel, count};
+#endif
+#if FOLIO_DAILY
+  if (privateInput) return;
 #endif
   if (Serial)
     Serial.printf("key=%s gpio=%d n=%u wait=%u draw=%u panel=%u ms window=%d\n", info.key, info.pin, count,

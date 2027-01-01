@@ -229,7 +229,7 @@ class RelayPull {
     if (code == 429) return "Too many checks. Wait before retrying.";
     if (pending == Failed) return "Could not save. Check card space and file format.";
     switch (step.load()) {
-      case Step::Wifi: return "Could not join Wi-Fi. Check the saved 2.4 GHz network.";
+      case Step::Wifi: return "Could not join Wi-Fi. Check Menu > Wi-Fi.";
       case Step::Time: return "Clock unavailable. Set the time in Folio.";
       case Step::Connect: return "Wi-Fi joined. Could not connect securely to Relay.";
       case Step::Queue: return "No usable queue reply. Check the Relay server.";

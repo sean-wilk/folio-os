@@ -10,12 +10,13 @@
 #include "RelayCatalogue.h"
 #include "ReadingState.h"
 #include "Updates.h"
+#include "WifiPanel.h"
 #include <cstdlib>
 
 namespace core {
 class Inbox;
 struct SyncPanel {
-  static constexpr const char* WifiHelp = "Set up Wi-Fi in Reader on phone or web.";
+  static constexpr const char* WifiHelp = "Use Menu > Wi-Fi, phone or web.";
   BookJobs downloads;
   Library* books = nullptr;
   Inbox* articles = nullptr;
@@ -44,6 +45,7 @@ struct SyncPanel {
   bool relayBook = false, relayArticle = false;
   // This screen borrows the foreground Bluetooth session, but returns to Relay.
   bool relaySetup = false, relayWifiSetup = false;
+  WifiPanel wifi;
   Activation activation;
   RelayReview relayReview;
   const char* relayResult = nullptr;
@@ -64,7 +66,6 @@ struct SyncPanel {
     None,
     Pair,
     Pull,
-    Forget,
     ForgetPhones,
     SetOff,
     SetWake,
@@ -146,7 +147,22 @@ struct SyncPanel {
                                            : "Linked. Save Wi-Fi before checking.";
     return true;
   }
+  void openWifi(bool menu) {
+    visible = true;
+    row = 2;
+    if (pairing || pairAfterFetch || transferring) {
+      message = "Finish the transfer or disconnect to use Wi-Fi.";
+      return;
+    }
+    notice = {};
+    wifi.open(menu);
+  }
   void key(Key k) {
+    if (wifi.showing()) {
+      wifi.key(k);
+      if (!wifi.showing() && wifi.fromMenu) visible = false;
+      return;
+    }
     if (relayReview.pending) {
       if (k == Key::Back) action = Action::RelayDecline;
       else if (k == Key::Open && relayReview.displayed) action = Action::RelayApprove;
@@ -190,14 +206,16 @@ struct SyncPanel {
       } else if (k == Key::Back) action = Action::Stop;
       else if (k == Key::Open && phase != Phase::Restarting && phase != Phase::Ready) action = Action::Retry;
     } else if (confirm) {
-      if (k == Key::Open) action = row == 2 ? Action::Forget : Action::ForgetPhones;
+      if (k == Key::Open) action = Action::ForgetPhones;
       confirm = false;
     } else if (k == Key::Back) {
       visible = false;
     } else if (k != Key::Open) {
       row = move(row, 5, k);
-    } else if (row == 2 || row == 3) {
-      confirm = row == 3 || linked;
+    } else if (row == 2) {
+      openWifi(false);
+    } else if (row == 3) {
+      confirm = true;
     } else if (row == 4) {
       openUpdates(true);
     } else {
@@ -240,7 +258,7 @@ struct SyncPanel {
              : ready ? "Bluetooth connected"
                      : "Connect over Bluetooth",
              432, 1, true);
-      c.text(24, 270, 22, "Save a 2.4 GHz network once. Then you can sign in on Wi-Fi.", 432, 3);
+      c.text(24, 270, 22, "Save a 2.4 GHz network here or go back to Menu > Wi-Fi to enter it on the Classic.", 432, 3);
       c.rule(355);
       c.text(24, 402, 23, "Folio for Android", 432, 1, true);
       c.text(24, 445, 21, "Open Reader → Wi-Fi & clock.", 432, 2);
@@ -306,6 +324,7 @@ struct SyncPanel {
     c.hints(failed ? "Retry" : nullptr, "Cancel", nullptr, nullptr);
   }
   void paint(Canvas& c) const {
+    if (wifi.showing()) return wifi.paint(c);
     if (relayReview.pending) {
       pageTitle(c, "Link Folio Relay?");
       c.text(24, 197, 22, "Check this server matches Folio.", 432, 2, true);
@@ -489,7 +508,7 @@ struct SyncPanel {
     c.text(24, 224, 19, message, 432, 2);
     c.item(267, remembered ? "Connect phone" : "Pair phone", row == 0);
     c.item(340, "Refresh Wi-Fi now", row == 1);
-    c.item(413, "Forget network", row == 2);
+    c.item(413, "Wi-Fi networks", row == 2);
     c.item(486, "Forget Bluetooth phones", row == 3);
     char title[48];
     snprintf(title, sizeof(title), "Updates   /   %s", modeName());
@@ -498,17 +517,14 @@ struct SyncPanel {
       c.hints(nullptr, "Cancel", nullptr, nullptr);
     } else if (confirm) {
       c.text(24, 658, 21,
-             row == 3     ? "Forget all phones? Also forget Folio in Android "
-                            "Bluetooth settings."
-             : relayReady ? "Forget saved Wi-Fi? Your Relay link stays."
-                          : "Remove password and reader key?",
+             "Forget all phones? Also forget Folio in Android Bluetooth settings.",
              432, 3, true);
       c.hints("Forget", "Cancel", nullptr, nullptr);
     } else if (notice.title) {
       mark(c, 43, 654, 1, notice.problem);
       c.text(73, 662, 22, result.title, 379, 1, true);
       c.text(73, 693, 19, result.detail, 379, 2);
-      c.hints(row == 2 && !linked ? nullptr : "Select", "Back");
+      c.hints("Select", "Back");
     } else {
       c.text(24, 658, 19,
              plan.mode() == 'O' ? "Automatic updates are off. Manual sync still works."
@@ -516,7 +532,7 @@ struct SyncPanel {
              : linked           ? "Checks saved Wi-Fi on wake."
                                 : "Pair to choose what syncs from Android.",
              432, 3);
-      c.hints(row == 2 && !linked ? nullptr : "Select", "Back");
+      c.hints("Select", "Back");
     }
   }
 };
