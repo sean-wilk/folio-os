@@ -1,0 +1,10 @@
+{
+  "name": "folio-os",
+  "version": "1.5.2-public-dev",
+  "license": "GPL-3.0-only",
+  "type": "module",
+  "private": true,
+  "dependencies": {
+    "qrcode": "1.5.4"
+  }
+}

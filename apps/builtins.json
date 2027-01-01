@@ -1,0 +1,489 @@
+{
+  "SHELF": {
+    "format": "folio.shelf/1",
+    "apps": [
+      {
+        "format": "folio.app/1",
+        "id": "morning_brew",
+        "name": "Morning brew",
+        "description": "Scale a pour-over recipe and follow each step.",
+        "icon": "cup",
+        "fields": [
+          {
+            "id": "cups",
+            "min": 1,
+            "max": 6,
+            "start": 1
+          },
+          {
+            "id": "coffee",
+            "min": 15,
+            "max": 90,
+            "start": 15
+          },
+          {
+            "id": "water",
+            "min": 250,
+            "max": 1500,
+            "start": 250
+          }
+        ],
+        "screens": [
+          {
+            "id": "recipe",
+            "heading": "{coffee} g coffee",
+            "caption": "{water} ml water · Medium grind",
+            "actions": [
+              {
+                "label": "Add a cup ({cups}/6)",
+                "changes": [
+                  {
+                    "field": "cups",
+                    "op": "add",
+                    "value": 1
+                  },
+                  {
+                    "field": "coffee",
+                    "op": "add",
+                    "value": 15
+                  },
+                  {
+                    "field": "water",
+                    "op": "add",
+                    "value": 250
+                  }
+                ]
+              },
+              {
+                "label": "Remove a cup",
+                "changes": [
+                  {
+                    "field": "cups",
+                    "op": "add",
+                    "value": -1
+                  },
+                  {
+                    "field": "coffee",
+                    "op": "add",
+                    "value": -15
+                  },
+                  {
+                    "field": "water",
+                    "op": "add",
+                    "value": -250
+                  }
+                ]
+              },
+              {
+                "label": "Start brewing",
+                "to": "bloom"
+              }
+            ]
+          },
+          {
+            "id": "bloom",
+            "heading": "Bloom",
+            "caption": "Wet all {coffee} g of grounds. Wait 30 seconds before the next pour.",
+            "actions": [
+              {
+                "label": "Next pour",
+                "to": "pour"
+              },
+              {
+                "label": "Change recipe",
+                "to": "recipe"
+              }
+            ]
+          },
+          {
+            "id": "pour",
+            "heading": "Slow circles",
+            "caption": "Pour until you reach {water} ml in total. Let the last drops drain.",
+            "actions": [
+              {
+                "label": "Finish",
+                "to": "recipe"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "format": "folio.app/1",
+        "id": "page_goal",
+        "name": "Page goal",
+        "description": "Count pages towards a goal of 20.",
+        "icon": "book",
+        "fields": [
+          {
+            "id": "count",
+            "min": 0,
+            "max": 20,
+            "start": 0
+          }
+        ],
+        "screens": [
+          {
+            "id": "today",
+            "heading": "{count} / 20",
+            "caption": "pages towards your goal",
+            "meter": "count",
+            "actions": [
+              {
+                "label": "Add one",
+                "changes": [
+                  {
+                    "field": "count",
+                    "op": "add",
+                    "value": 1
+                  }
+                ],
+                "branch": {
+                  "field": "count",
+                  "test": "gte",
+                  "value": 20,
+                  "to": "done"
+                }
+              },
+              {
+                "label": "Undo one",
+                "changes": [
+                  {
+                    "field": "count",
+                    "op": "add",
+                    "value": -1
+                  }
+                ]
+              },
+              {
+                "label": "Start over",
+                "to": "confirm"
+              }
+            ]
+          },
+          {
+            "id": "done",
+            "heading": "Goal reached!",
+            "caption": "You logged {count} pages.",
+            "actions": [
+              {
+                "label": "Undo one",
+                "changes": [
+                  {
+                    "field": "count",
+                    "op": "add",
+                    "value": -1
+                  }
+                ],
+                "to": "today"
+              },
+              {
+                "label": "New round",
+                "changes": [
+                  {
+                    "field": "count",
+                    "op": "set",
+                    "value": 0
+                  }
+                ],
+                "to": "today"
+              }
+            ]
+          },
+          {
+            "id": "confirm",
+            "heading": "Reset?",
+            "caption": "Clear this round of pages?",
+            "actions": [
+              {
+                "label": "Keep going",
+                "to": "today"
+              },
+              {
+                "label": "Clear round",
+                "changes": [
+                  {
+                    "field": "count",
+                    "op": "set",
+                    "value": 0
+                  }
+                ],
+                "to": "today"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "format": "folio.app/1",
+        "id": "day_pack",
+        "name": "Day pack",
+        "description": "Tick off each item as you go.",
+        "icon": "bag",
+        "fields": [
+          {
+            "id": "item0",
+            "min": 0,
+            "max": 1,
+            "start": 0
+          },
+          {
+            "id": "item1",
+            "min": 0,
+            "max": 1,
+            "start": 0
+          },
+          {
+            "id": "item2",
+            "min": 0,
+            "max": 1,
+            "start": 0
+          },
+          {
+            "id": "item3",
+            "min": 0,
+            "max": 1,
+            "start": 0
+          }
+        ],
+        "screens": [
+          {
+            "id": "list",
+            "heading": "Day pack",
+            "caption": "Press OK to tick or untick an item.",
+            "actions": [
+              {
+                "label": "Water bottle",
+                "changes": [
+                  {
+                    "field": "item0",
+                    "op": "toggle"
+                  }
+                ],
+                "check": "item0"
+              },
+              {
+                "label": "Keys",
+                "changes": [
+                  {
+                    "field": "item1",
+                    "op": "toggle"
+                  }
+                ],
+                "check": "item1"
+              },
+              {
+                "label": "Reader",
+                "changes": [
+                  {
+                    "field": "item2",
+                    "op": "toggle"
+                  }
+                ],
+                "check": "item2"
+              },
+              {
+                "label": "Notebook",
+                "changes": [
+                  {
+                    "field": "item3",
+                    "op": "toggle"
+                  }
+                ],
+                "check": "item3"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "format": "folio.app/1",
+        "id": "bird_walk",
+        "name": "Bird walk",
+        "description": "Record two species on a walk.",
+        "icon": "leaf",
+        "fields": [
+          {
+            "id": "swifts",
+            "min": 0,
+            "max": 99,
+            "start": 0
+          },
+          {
+            "id": "swallows",
+            "min": 0,
+            "max": 99,
+            "start": 0
+          }
+        ],
+        "screens": [
+          {
+            "id": "count",
+            "heading": "Bird walk",
+            "caption": "Swifts {swifts} · Swallows {swallows}",
+            "actions": [
+              {
+                "label": "Swift",
+                "changes": [
+                  {
+                    "field": "swifts",
+                    "op": "add",
+                    "value": 1
+                  }
+                ]
+              },
+              {
+                "label": "Swallow",
+                "changes": [
+                  {
+                    "field": "swallows",
+                    "op": "add",
+                    "value": 1
+                  }
+                ]
+              },
+              {
+                "label": "Finish",
+                "to": "summary"
+              }
+            ]
+          },
+          {
+            "id": "summary",
+            "heading": "Walk complete",
+            "caption": "Swifts {swifts} · Swallows {swallows}",
+            "actions": [
+              {
+                "label": "Keep counting",
+                "to": "count"
+              },
+              {
+                "label": "New walk",
+                "changes": [
+                  {
+                    "field": "swifts",
+                    "op": "set",
+                    "value": 0
+                  },
+                  {
+                    "field": "swallows",
+                    "op": "set",
+                    "value": 0
+                  }
+                ],
+                "to": "count"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "EXAMPLE": {
+    "format": "folio.day/1",
+    "date": "2026-12-29",
+    "source": "agent",
+    "partial": false,
+    "priority": "Check the updated homepage before the studio call.",
+    "weather": "8°C · Dry until 3pm. Take a coat.",
+    "calls": [
+      {
+        "name": "Studio catch-up",
+        "time": "10:30",
+        "detail": "Bring the homepage notes."
+      },
+      {
+        "name": "Planning with Alex",
+        "time": "14:00",
+        "detail": "Decide which books to take on holiday."
+      }
+    ],
+    "events": [
+      {
+        "name": "Collect the bicycle",
+        "time": "17:30",
+        "detail": ""
+      }
+    ],
+    "emails": [
+      {
+        "name": "Winter proofs",
+        "time": "Alice",
+        "detail": "Alice needs a final cover choice by 4pm."
+      },
+      {
+        "name": "Ready to collect",
+        "time": "The bookshop",
+        "detail": "Your books are ready. The shop shuts at six."
+      }
+    ],
+    "agents": [
+      {
+        "name": "Homepage preview ready",
+        "time": "Studio",
+        "detail": "Needs you · Check the new navigation on staging."
+      }
+    ]
+  },
+  "PRESET0": {
+    "format": "folio.loadout/1",
+    "name": "Daybook",
+    "first": "apps",
+    "apps": [
+      "brief",
+      "calendar",
+      "weather",
+      "mail",
+      "agents",
+      "settings"
+    ],
+    "size": 1,
+    "theme": "rotate",
+    "cadence": "twice"
+  },
+  "PRESET1": {
+    "format": "folio.loadout/1",
+    "name": "Paperback",
+    "first": "reading",
+    "apps": [
+      "resume",
+      "library",
+      "marks",
+      "settings"
+    ],
+    "size": 2,
+    "theme": "rail",
+    "cadence": "daily"
+  },
+  "PRESET2": {
+    "format": "folio.loadout/1",
+    "name": "Trailhead",
+    "first": "apps",
+    "apps": [
+      "weather",
+      "page",
+      "calendar",
+      "brief",
+      "library",
+      "settings"
+    ],
+    "size": 1,
+    "theme": "ridge",
+    "cadence": "twice",
+    "pageTitle": "Field note"
+  },
+  "PRESET3": {
+    "format": "folio.loadout/1",
+    "name": "Tidepool",
+    "first": "apps",
+    "apps": [
+      "page",
+      "weather",
+      "settings"
+    ],
+    "size": 1,
+    "theme": "coast",
+    "cadence": "daily",
+    "pageTitle": "Tides"
+  }
+}

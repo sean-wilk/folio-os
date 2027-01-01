@@ -1,0 +1,104 @@
+{
+  "format": "folio.day/1",
+  "date": "2026-12-29",
+  "source": "service",
+  "partial": false,
+  "priority": "Read the book club notes before lunch.",
+  "calls": [],
+  "events": [],
+  "emails": [
+    {
+      "name": "Book club",
+      "time": "A",
+      "detail": "New edition ready"
+    }
+  ],
+  "agents": [],
+  "groups": [
+    {
+      "title": "Day ahead",
+      "rows": [
+        {
+          "name": "Read the book club notes before lunch.",
+          "time": "",
+          "detail": ""
+        }
+      ]
+    },
+    {
+      "title": "Review",
+      "rows": [
+        {
+          "name": "Proof 1",
+          "time": "",
+          "detail": "Check the page order and the illustration."
+        },
+        {
+          "name": "Proof 2",
+          "time": "",
+          "detail": "Check the page order and the illustration."
+        },
+        {
+          "name": "Proof 3",
+          "time": "",
+          "detail": "Check the page order and the illustration."
+        },
+        {
+          "name": "Proof 4",
+          "time": "",
+          "detail": "Check the page order and the illustration."
+        },
+        {
+          "name": "Proof 5",
+          "time": "",
+          "detail": "Check the page order and the illustration."
+        },
+        {
+          "name": "Proof 6",
+          "time": "",
+          "detail": "Check the page order and the illustration."
+        },
+        {
+          "name": "Proof 7",
+          "time": "",
+          "detail": "Check the page order and the illustration."
+        },
+        {
+          "name": "Proof 8",
+          "time": "",
+          "detail": "Check the page order and the illustration."
+        },
+        {
+          "name": "Proof 9",
+          "time": "",
+          "detail": "Check the page order and the illustration."
+        },
+        {
+          "name": "Proof 10",
+          "time": "",
+          "detail": "Check the page order and the illustration."
+        },
+        {
+          "name": "Proof 11",
+          "time": "",
+          "detail": "Check the page order and the illustration."
+        },
+        {
+          "name": "Proof 12",
+          "time": "",
+          "detail": "Check the page order and the illustration."
+        }
+      ]
+    },
+    {
+      "title": "Ship",
+      "rows": [
+        {
+          "name": "Deliver the winter edition",
+          "time": "",
+          "detail": ""
+        }
+      ]
+    }
+  ]
+}
