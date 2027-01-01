@@ -2,7 +2,7 @@
 
 **Development source · 1.6.0-public-dev · USB installation for one Classic layout**
 
-[Project website](https://getfolio.org/) · [Source repository](https://github.com/sean-wilk/folio-os)
+[Project website](https://getfolio.org/) · [Source repository](https://github.com/sean-wilk/folio-os) · [Update roadmap](ROADMAP.md)
 
 Folio is a quiet reader for EPUB and TXT. Your books stay on your microSD card. Choose a profile when you build.
 
