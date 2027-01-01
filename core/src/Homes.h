@@ -43,7 +43,7 @@ class Homes {
   uint32_t settings = 0;
   folio::Record<uint32_t> preferences;
   Page page = Page::Read, section = Page::Read;
-  static constexpr int MenuRows = 7;
+  static constexpr int MenuRows = 8;
   int cursors[int(Page::Count)]{};
   bool files = false, shares = false;
   const char* problem = nullptr;
@@ -159,17 +159,19 @@ class Homes {
       case 1:
         return tools.openRelay(true);
       case 2:
-        return daily.launch(A::Shelf, font, body, "Menu");
+        return daily.sync.openWifi(true);
       case 3:
+        return daily.launch(A::Shelf, font, body, "Menu");
+      case 4:
         page = Page::GamesList;
         break;
-      case 4:
+      case 5:
         page = Page::Customise;
         cursor() = 0;
         break;
-      case 5:
-        return daily.launch(A::Settings, font, body, "Menu");
       case 6:
+        return daily.launch(A::Settings, font, body, "Menu");
+      case 7:
         return daily.sync.openUpdates();
       default: {
         auto id = daily.pins.list.items[cursor() - MenuRows].id;
@@ -217,7 +219,7 @@ class Homes {
         if (apps.size() > 2) return {AppsTab::top(i), 83};
         return {178 + i * 229, 213};
       case Page::Menu:
-        return i < MenuRows ? Frame{151 + i * 46, 44} : Frame{511 + (i - MenuRows) * 46, 44};
+        return i < MenuRows ? Frame{153 + i * 40, 40} : Frame{511 + (i - MenuRows) * 46, 44};
       case Page::Customise:
         return {158 + i * 108, 100};
     }
@@ -467,8 +469,8 @@ class Homes {
     pageTitle(c, "Menu");
     char updates[64];
     snprintf(updates, sizeof(updates), "Updates    /    %s", daily.sync.modeName());
-    const char* entries[] = {"Sync phone", "Folio Relay", "Manage apps", "Games", "Customise", "Settings", updates};
-    const A icons[] = {A::Transfer, A::Mail, A::Shelf, A::Resume, A::Marks, A::Settings, A::Calendar};
+    const char* entries[] = {"Sync phone", "Folio Relay", "Wi-Fi", "Manage apps", "Games", "Customise", "Settings", updates};
+    const A icons[] = {A::Transfer, A::Mail, A::Transfer, A::Shelf, A::Resume, A::Marks, A::Settings, A::Calendar};
     for (int i = 0; i < size(); ++i) {
       int y = row(i).top;
       if (i == MenuRows) {
@@ -477,17 +479,27 @@ class Homes {
         if (cursor() >= MenuRows) c.text(230, y - 10, 17, "Side up to unpin", 207, 1, false, true);
       }
       if (i == 0)
-        DeviceInfo::bluetoothMark(c, 53, y + 13);
-      else if (i == 4) {
+        DeviceInfo::bluetoothMark(c, 53, y + 10);
+      else if (i == 2) {
+        for (int r : {7, 12, 17})
+          for (int dx = -r; dx <= r; ++dx) {
+            int dy = r - dx * dx / (2 * r);
+            if (std::abs(dx) <= dy + 2) c.box(53 + dx, y + 31 - dy, 2, 3);
+          }
+        c.box(52, y + 29, 4, 4);
+        char label[24];
+        snprintf(label, sizeof(label), "%d saved", daily.sync.wifi.count);
+        c.text(292, y + 27, 19, label, 125, 1, false, true);
+      } else if (i == 5) {
         for (int line = 0; line < 3; ++line) {
-          c.box(42, y + 16 + line * 9, 24, 2);
-          c.box(line == 1 ? 57 : 46, y + 13 + line * 9, 5, 8);
+          c.box(42, y + 10 + line * 9, 24, 2);
+          c.box(line == 1 ? 57 : 46, y + 10 + line * 9, 5, 8);
         }
       } else if (i < MenuRows)
-        icon(c, 41, y + 12, icons[i]);
-      c.text(i < MenuRows ? 87 : 41, y + 33, i < MenuRows ? 24 : 22, i < MenuRows ? entries[i] : daily.pins.list.items[i - MenuRows].name,
+        icon(c, 41, y + 9, icons[i]);
+      c.text(i < MenuRows ? 87 : 41, y + 29, i < MenuRows ? 24 : 22, i < MenuRows ? entries[i] : daily.pins.list.items[i - MenuRows].name,
              i < MenuRows ? 315 : 350, 1, true);
-      chevron(c, 429, y + 23);
+      chevron(c, 429, y + 20);
     }
     if (!daily.pins.list.count) {
       c.rule(485);

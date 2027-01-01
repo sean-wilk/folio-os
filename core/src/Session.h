@@ -155,6 +155,7 @@ class Session {
 #endif
   void prepareSleep() {
 #if FOLIO_DAILY
+    daily.sync.wifi.clearPassword();
     if (mounted) homes.saveHistory();
     if (library.current()) home.remember(library);
     home.inbox.remember();

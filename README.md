@@ -1,6 +1,6 @@
 # Folio OS for the X4 Classic
 
-**Development source · 1.5.3-public-dev · USB installation for one Classic layout**
+**Development source · 1.5.4-public-dev · USB installation for one Classic layout**
 
 [Project website](https://getfolio.org/) · [Source repository](https://github.com/sean-wilk/folio-os)
 
@@ -13,7 +13,7 @@ Folio is a quiet reader for EPUB and TXT. Your books stay on your microSD card. 
 
 Paper works without a phone or an account. Daily works locally too. To link a hosted library, open **Menu → Folio Relay → Sign in to Folio**. Scan the QR with your phone or type the code in a browser. This requires a compatible Relay deployment. The regular Bluetooth setup stays available. There is no built-in private weather or brief endpoint in this edition. Daily can receive a prepared brief over Bluetooth. Wi-Fi supports book downloads and a linked Relay. Card contents are readable to anyone with the card. Read [what is shared and how to turn it off](core/MOBILE-LIBRARY.md) before linking.
 
-Already installed Daily? [Link your Classic and check your first reading sync](LINKING.md). The guide covers saved Wi-Fi, changing libraries and self-hosted setup.
+Already installed Daily? [Link your Classic and check your first reading sync](LINKING.md). Use **Menu → Wi-Fi** to scan for a hotspot or router and manage up to six saved networks. The guide covers changing networks, linking libraries and self-hosted setup.
 
 ## Before connecting a reader
 
@@ -72,8 +72,8 @@ Use `daily` or `paper` in place of `all` to build just that profile. The script 
 
 Only these app images are suitable inputs. The build prints their SHA-256 values and writes adjacent `.sha256` files. Toolchain and environment changes can affect hashes. Use the digest from your own trusted build when installing your own image.
 
-- `out/core/Folio-Core-1.5.3-public-dev-X4C-daily.bin`
-- `out/core/Folio-Core-1.5.3-public-dev-X4C-paper.bin`
+- `out/core/Folio-Core-1.5.4-public-dev-X4C-daily.bin`
+- `out/core/Folio-Core-1.5.4-public-dev-X4C-paper.bin`
 
 ### Optional manual steps
 

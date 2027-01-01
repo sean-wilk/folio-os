@@ -793,7 +793,7 @@ class ReadingTools {
         c.text(24, 289, 22,
                sync.linked
                    ? "Scan a code or sign in on your computer. You’ll confirm the link here."
-                   : "Save Wi-Fi using Bluetooth first. Then scan a code or sign in on your computer.",
+                   : "Add a network in Menu > Wi-Fi. Or choose Sign in to set up Wi-Fi by Bluetooth.",
                432, 4);
         c.item(409, "Sign in to Folio", !row, 62);
         c.item(482, "Link with Bluetooth", row == 1, 62);
