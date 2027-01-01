@@ -19,6 +19,32 @@ class StoryIndex {
     uint16_t page;
     uint8_t picture;
     char title[145], author[145], source[145];
+    static bool publisher(const char* host) {
+      if (!strchr(host, '.') || strlen(host) > 48) return false;
+      const char* letters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
+      for (;;) {
+        auto length = strspn(host, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-");
+        if (!length || *host == '-' || host[length - 1] == '-') return false;
+        if (!host[length]) {
+          if (length < 2 || length != strspn(host, letters)) return false;
+          for (auto suffix : {"local", "localhost", "internal", "invalid", "home", "lan", "test", "onion", "arpa"})
+            if (!strcasecmp(host, suffix)) return false;
+          return true;
+        }
+        if (host[length] != '.') return false;
+        host += length + 1;
+      }
+    }
+    // Older clients combine the credit in one byline. Only split a plain hostname,
+    // preserving the saved article bytes and the reading position key.
+    void splitCredit() {
+      if (*source || !*author) return;
+      const char* sep = strstr(author, " · ");
+      const char* host = sep ? sep + strlen(" · ") : author;
+      if (!publisher(host)) return;
+      strcpy(source, host);
+      author[sep ? sep - author : 0] = 0;
+    }
     bool attributed() const { return *author || *source; }
     void credit(char (&out)[308]) const {
       snprintf(out, sizeof(out), "%s%s%s%s", *author ? "By " : "", author,
@@ -98,7 +124,7 @@ class StoryIndex {
     }
     return false;
   }
-  const char* add(Item item, const uint8_t* bytes, unsigned n) {
+  const char* add(Item& item, const uint8_t* bytes, unsigned n) {
     if (!load()) return "card";
     int slot = Legacy;
     char name[32], stage[40];
@@ -107,7 +133,10 @@ class StoryIndex {
       if (r.signature == item.signature && !strcmp(r.title, item.title)) {
         path(name, r.slot);
         if (!CardSnapshot::recover(name)) return "card";
-        if (CardSnapshot{name, nullptr, bytes, n}.matches(name)) return "shared";
+        if (CardSnapshot{name, nullptr, bytes, n}.matches(name)) {
+          item.slot = r.slot;
+          return "shared";
+        }
       }
       if (r.slot == INT_MAX) return "card";
       slot = std::max<int>(slot, r.slot + 1);

@@ -100,6 +100,8 @@ void paintPage() {
   const uint32_t now = millis();
 #if FOLIO_DAILY
   info.bluetooth = wireless.connected();
+  const auto stamp = std::time(nullptr);
+  info.utc = core::WallClock::stamp(stamp) ? uint32_t(stamp) : 0;
   if (wireless.wall.dirty) {
     lastStatus = now - 15000;
     wireless.wall.dirty = false;

@@ -26,6 +26,18 @@ The scan uses the reader’s indexed bookshelf. It skips unreadable files, non-E
 - **Delete synced copies everywhere** in the web library cancels deliveries and removes the Relay copy. A main Classic on 1.6 with **All books** or **Selected books** checks for removals during an idle queue check. It moves up to one matching managed download per check to `/Folio/Removed/` on the card. The file still occupies space. To recover, copy the file off the card and rename it with an `.epub` ending.
 - Earlier downloads, sideloaded originals, files changed on the card and additional delivery-only readers stay untouched. A removal requires a matching receipt from the same link, an authenticated request for the same item and verification of the complete file. A lost receipt or an interrupted transfer can leave the book on the Classic.
 
+## Tidy the article inbox
+
+On the Classic go to **Read → Articles** and press either side key, or choose **Read → Reading tools → Manage articles**.
+
+1. Choose **Archive older than 7 days** to review a list. Use the arrows to see all its pages. **Back** cancels. **Archive** hides the listed stories on this Classic, including unread ones. There is no automatic deletion.
+2. Choose **Restore archived articles** to review and return all hidden stories, including their saved places. Archiving keeps the files on the card. It leaves the phone and Relay copies alone.
+3. To free space instead, choose **Delete selected articles**, mark titles and review the count before confirming. This deletes those copies from this Classic. Restore any archived articles you want to delete first.
+
+An exact repeat delivery of an archived Relay story stays archived. **Read** shows **ARCHIVED** beside Articles. Open Articles and press a side key to review and restore the archive. A new delivery with changed text or credits can show up as a separate article.
+
+The seven days run from the save timestamp on the sending device. A story can be older than the date it arrived on the Classic. The current article, pictures, legacy rotating clips, incomplete transfers and unrecognised dates stay out of this archive action. Sync the clock first if asked.
+
 ## Sync article titles and reading places
 
 The main Classic exchanges saved EPUB places with the web reader and an authorised Android companion over Relay. Android needs a library link with two-way reading permission. An existing view-only link stays view-only. To read a book stored only in Relay on Android, also allow downloads. Additional reader links accept deliveries only. A delivery-only reader identifies itself after its first queue check. It can receive and acknowledge its own books and articles, but cannot publish a card inventory or use reading sync. Paper stays offline.
@@ -61,6 +73,10 @@ FCS1 is an AES-GCM protected UTF-8 snapshot capped at 64 KiB including the four-
 This branch withholds known incomplete indexes, lists over 500 entries and records exceeding the byte budget. It also skips empty lists during automatic checks. A SHA-256 digest over the link binding and complete plaintext suppresses unchanged titles across warm wakes only after Relay acknowledges the list. This is a local optimisation. The existing service replaces one opaque snapshot per library on arrival. Older clients can still publish partial lists and a delayed complete list can supersede newer titles. Neither case deletes a book.
 
 FCL1 returns up to 500 retained EPUB identifiers with their encrypted FOL1 headers. The online catalogue stays in memory. Choosing a book requests an ordinary delivery ticket for that item. Signed-in owner permissions, expiry and holds are checked by Relay. The request never consumes a different queue item. Uploads hash a selected book twice, seal blocks using FOL1 and publish only a complete request. A retry targets the same backup ID. Android Bluetooth transfers instead use a durable one-book partial on the card and the remembered device session.
+
+### Article credits
+
+In 1.6 the FOL1 manifest for an article can include an optional seventh field, `source`, alongside `author`. It contains the publisher hostname only, with up to 48 ASCII characters. It is displayed as text. The reader never fetches this address. The six-field format still works. To deliver new articles with a separate publisher, update the receiving Classic before sending from a 1.6 client. Older receivers reject the extra field.
 
 ### Reading reports
 

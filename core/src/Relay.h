@@ -12,7 +12,7 @@ namespace core {
 struct RelayItem {
   static constexpr unsigned Block = 16384, Manifest = 1024, Overhead = 28;
   static constexpr const char* Stage = "/Folio/relay.part";
-  char id[33]{}, delivery[33]{}, title[145]{}, author[145]{}, digest[65]{};
+  char id[33]{}, delivery[33]{}, title[145]{}, author[145]{}, source[49]{}, digest[65]{};
   int64_t at = 0;
   bool article = false;
   unsigned bytes = 0;
@@ -28,13 +28,18 @@ struct RelayItem {
     if (!doc.parse(reinterpret_cast<const char*>(data), Manifest)) return false;
     auto v = doc.root();
     char kind[8]{};
-    if (v.size() != 6 || !RelayConfig::copy(v["kind"], kind) || !v["bytes"].is<uint32_t>() ||
+    if ((v.size() != 6 && v.size() != 7) || !RelayConfig::copy(v["kind"], kind) || !v["bytes"].is<uint32_t>() ||
         v["bytes"].as<uint32_t>() != bytes || !v["at"].is<int64_t>() || (at = v["at"].as<int64_t>()) <= 0 ||
         !folio::line(v["title"], 48) || !folio::line(v["author"], 48, true) ||
         !RelayConfig::copy(v["title"], title) || !RelayConfig::copy(v["author"], author) ||
         !RelayConfig::copy(v["sha256"], digest) || !BookJob::hex(digest))
       return false;
     article = !strcmp(kind, "article");
+    *source = 0;
+    // Optional display credit in 1.6. A publisher is never a fetch address.
+    if (v.size() == 7 &&
+        (!article || !RelayConfig::copy(v["source"], source) || !StoryIndex::Item::publisher(source)))
+      return false;
     return article ? bytes <= 200000 : !strcmp(kind, "epub");
   }
   // Record authentication binds the opaque ID, the length and the block's position.
@@ -92,10 +97,11 @@ struct RelayItem {
   }
 
   using BookPath = char[192];
-  bool publish(const RelayConfig& config, const Library* books, BookPath* verified = nullptr, bool* created = nullptr) const {
+  bool publish(const RelayConfig& config, const Library* books, BookPath* verified = nullptr,
+               bool* created = nullptr, bool* archived = nullptr) const {
     if (created) *created = false;
     if (verified) (*verified)[0] = 0;
-    if (article) return saveArticle();
+    if (article) return saveArticle(archived);
     // Only locally chosen paths. Retain the phone's edition suffix and parser.
     BookJob job;
     job.bytes = bytes;
@@ -123,7 +129,7 @@ struct RelayItem {
   }
 
  private:
-  bool saveArticle() const {
+  bool saveArticle(bool* archived) const {
     if (!BookJob::verified(Stage, digest, bytes)) return false;
     HalFile file;
     auto text = HalMemory::allocatePsram(bytes);
@@ -137,6 +143,7 @@ struct RelayItem {
     clip["at"] = at;
     clip["title"] = title;
     if (*author) clip["author"] = author;
+    if (*source) clip["source"] = source;
     auto parts = clip["parts"].to<JsonArray>();
     for (unsigned start = 0; start < bytes;) {
       unsigned end = start, units = 0;
@@ -156,7 +163,7 @@ struct RelayItem {
     if (!n || n > 262144 || clip.overflowed()) return false;
     auto body = HalMemory::allocatePsram(n + 1);
     return body && serializeJson(clip, reinterpret_cast<char*>(body.get()), n + 1) == n &&
-           !strcmp(Inbox::save(clip.as<folio::Value>(), body.get(), n, true), "shared");
+           !strcmp(Inbox::save(clip.as<folio::Value>(), body.get(), n, true, archived), "shared");
   }
 };
 }  // namespace core
