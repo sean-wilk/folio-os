@@ -17,6 +17,7 @@
 #include "ArticleTransfer.h"
 #include "PairTrace.h"
 #include "PhonePacket.h"
+#include "tls-memory.h"
 #endif
 using namespace core;
 namespace fs = std::filesystem;
@@ -1606,6 +1607,7 @@ static int testGroupedDay(char** argv) {
 #endif
 int main(int argc, char** argv) {
 #if FOLIO_DAILY
+  testTlsMemory();
   if (argc == 5) {
     if (!strcmp(argv[4], "--grouped-day")) return testGroupedDay(argv);
     if (!strcmp(argv[4], "--grid-game")) {

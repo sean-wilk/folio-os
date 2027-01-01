@@ -82,7 +82,7 @@ struct ActivationTask {
  public:
   template <class Crypto, class Link, class Clock, class Encode>
   void run(Crypto& crypto, Link& link, Clock& clock, Encode encode) {
-    error = "Cannot start a secure sign-in. Try again.";
+    error = "Could not prepare sign-in on the Classic. Restart and retry.";
     if (decision.load() != Pending || !crypto.begin()) return;
     char body[160];
     snprintf(body, sizeof(body), "{\"publicKey\":\"%s\"}", crypto.publicKey());
@@ -90,10 +90,17 @@ struct ActivationTask {
     {
       folio::Packet response;
       int status = post(link, crypto.pollSecret(), "start", body, &response);
+      if (!status) {
+        error = link.memoryFailure() ? "Low memory on Classic. Restart and retry sign-in."
+                                     : "Wi-Fi joined. Could not reach Folio securely. Try another network.";
+        return;
+      }
       if (status == 429) {
         error = "Too many requests. Wait a few minutes before trying again.";
         return;
       }
+      error = status >= 500 ? "Folio is unavailable. Try again later."
+                            : "Could not verify the reply from Folio. Retry sign-in.";
       auto root = response.root();
       if (status != 200 || root.size() != 2 || !folio::number(root["expiresIn"], 300, 300) ||
           !RelayConfig::copy(root["code"], code.manual) || strcmp(code.manual, crypto.code()))

@@ -4,6 +4,9 @@
 #include "ReadingExchange.h"
 #include <atomic>
 #include <optional>
+#ifdef ARDUINO
+#include <mbedtls/ssl.h>
+#endif
 
 namespace core {
 // Small fixed-length subset of HTTP/1.1. Headers, payload lengths, idle time
@@ -342,6 +345,7 @@ class RelayPull {
 template <class TLS>
 class RelayTLS {
   std::optional<TLS> tls;
+  int lastConnectError = 0;
   std::atomic<bool>& cancel;
   const uint32_t since = millis();
   const uint32_t lifetime;
@@ -353,7 +357,9 @@ class RelayTLS {
     delay(2);
     return active();
   }
+  bool memoryFailure() const { return lastConnectError == MBEDTLS_ERR_SSL_ALLOC_FAILED; }
   bool send(const char* host, const char* header, unsigned n, bool reuse) {
+    lastConnectError = 0;
     if (!active()) return false;
     if (reuse && tls && tls->connected() && tls->available() == 0)
       return tls->write(reinterpret_cast<const uint8_t*>(header), n) == n;
@@ -366,9 +372,10 @@ class RelayTLS {
     if (!active()) return false;
     if (!tls->connect(host, 443, 9000)) {
       char summary[32]{};
+      lastConnectError = tls->lastError(summary, sizeof(summary));
       if (Serial)
-        Serial.printf("relay connect error=%d free=%u\n", tls->lastError(summary, sizeof(summary)),
-                      unsigned(ESP.getFreeHeap()));
+        Serial.printf("relay connect error=%d free=%u largest=%u\n", lastConnectError,
+                      unsigned(ESP.getFreeHeap()), unsigned(ESP.getMaxAllocHeap()));
       return false;
     }
     return active() && tls->write(reinterpret_cast<const uint8_t*>(header), n) == n;
