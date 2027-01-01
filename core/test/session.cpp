@@ -1244,7 +1244,12 @@ static void homesTest(const std::vector<uint8_t>& font, const std::vector<uint8_
   assert(session.inLibrary());
   testHighlights(5);
   press(K::Back);
-  frame("menu");
+  auto mainMenu = frame("menu");
+  sequence({K::Right, K::Open});
+  assert(session.homes.inTools());
+  frame("menu-relay");
+  sequence({K::Back, K::Left});
+  assert(!session.homes.inTools() && frame() == mainMenu);
   sequence({K::Left, K::Open});
   assert(phoneUI.updates && phoneUI.plan.mode() == 'W');
   frame("on-wake");
@@ -1391,7 +1396,7 @@ static void homesTest(const std::vector<uint8_t>& font, const std::vector<uint8_
   press(K::Back);
   assert(!session.home.inbox.article(true));
 
-  sequence({K::Back, K::Right, K::Open});
+  sequence({K::Back, K::Right, K::Right, K::Open});
   assert(session.daily.shelfView());
   frame("apps");
   press(K::Up);
@@ -1400,7 +1405,7 @@ static void homesTest(const std::vector<uint8_t>& font, const std::vector<uint8_
   frame("menu-pinned");
   sequence({K::Back, K::Back, K::Left, K::Open});
   assert(session.daily.shelfView() && session.daily.shelfView()->inApp());
-  sequence({K::Back, K::Back, K::Back, K::Right, K::Right, K::Open});
+  sequence({K::Back, K::Back, K::Back, K::Right, K::Right, K::Right, K::Open});
   frame("games-list");
   sequence({K::Open, K::Back, K::Right, K::Open});
   assert(session.daily.inGame());
@@ -1426,12 +1431,12 @@ static void homesTest(const std::vector<uint8_t>& font, const std::vector<uint8_
   frame("apps-three-tabs");
   press(K::Down);
   assert(session.inLibrary());
-  sequence({K::Back, K::Right, K::Right, K::Right, K::Open, K::Right, K::Open, K::Back, K::Back, K::Up});
+  sequence({K::Back, K::Right, K::Right, K::Right, K::Right, K::Open, K::Right, K::Open, K::Back, K::Back, K::Up});
   frame("games");
   testHighlights(2);
   press(K::Open);
   assert(session.daily.inGame());
-  sequence({K::Back, K::Back, K::Right, K::Right, K::Right, K::Open, K::Left, K::Open});
+  sequence({K::Back, K::Back, K::Right, K::Right, K::Right, K::Right, K::Open, K::Left, K::Open});
   assert(session.homes.classic() && session.daily.pins.list.count == 1);
   Session classic;
   boot(classic);
@@ -2112,6 +2117,78 @@ int main(int argc, char** argv) {
       panel.relayResult = nullptr;
       panel.relayReady = panel.relayCard = panel.relayOwnWifi = panel.relayPaused = false;
       frame("relay-setup");
+      // Guided Wi-Fi setup first, then a single-use hosted sign-in.
+      session.key(K::Open);
+      assert(panel.visible && panel.relayWifiSetup && panel.action == SyncPanel::Action::Pair);
+      panel.action = SyncPanel::Action::None;
+      panel.pairing = true;
+      panel.phase = SyncPanel::Phase::Waiting;
+      frame("activation-wifi");
+      panel.linked = true;
+      frame("activation-ready");
+      session.key(K::Open);
+      assert(panel.action == SyncPanel::Action::Stop);
+      panel.action = SyncPanel::Action::None;
+      panel.pairing = false;
+      assert(session.homes.finishRelaySetup() && !panel.relayWifiSetup);
+      session.key(K::Open);
+      assert(panel.action == SyncPanel::Action::SignIn && !panel.pairing);
+      panel.action = SyncPanel::Action::None;
+      auto& login = panel.activation;
+      assert(login.phase == Activation::Joining);
+      frame("activation-joining");
+      login.show(Activation::Scan);
+      strcpy(login.code.manual, "NENTQAXBNE");
+      frame("activation-manual");
+      std::ifstream fixture("activation.txt");
+      auto& qr = login.code;
+      assert(fixture >> qr.side && qr.side > 0 && qr.side <= ActivationCode::Max);
+      for (int y = 0; y < qr.side; ++y)
+        for (int x = 0; x < qr.side; ++x) {
+          int black;
+          assert(fixture >> black);
+          if (black) qr.rows[y] |= uint64_t{1} << x;
+        }
+      frame("activation-scan");
+      session.key(K::Open);
+      assert(panel.action == SyncPanel::Action::None);
+      login.review("12FF20", UINT32_MAX - 80);
+      frame("activation-confirm");
+      session.key(K::Open);
+      assert(panel.action == SyncPanel::Action::None && !login.accepts(30));
+      login.shown(42);
+      assert(!login.accepts(41) && !login.accepts(42) && login.accepts(43) && !login.accepts(300000));
+      session.key(K::Open);
+      assert(panel.action == SyncPanel::Action::SignInApprove);
+      panel.action = SyncPanel::Action::None;
+      panel.relayReady = panel.relayStored = true;
+      login.show(Activation::Linked);
+      frame("activation-linked");
+      session.key(K::Open);
+      session.key(K::Open);
+      assert(panel.action == SyncPanel::Action::RelayNow);
+      panel.action = SyncPanel::Action::None;
+      for (int i = 0; i < 3; i++) session.key(K::Right);
+      frame("activation-replace");
+      session.key(K::Open);
+      assert(panel.action == SyncPanel::Action::SignIn);
+      panel.action = SyncPanel::Action::None;
+      login.show(Activation::Error, "This code expired. Choose Retry to get a new one.");
+      frame("activation-error");
+      session.key(K::Open);
+      assert(panel.action == SyncPanel::Action::SignIn && panel.hasRelay());
+      panel.action = SyncPanel::Action::None;
+      login.review("ABCDEF", 50);
+      login.shown(100);
+      session.key(K::Back);
+      assert(panel.action == SyncPanel::Action::SignInCancel && panel.hasRelay());
+      panel.action = SyncPanel::Action::None;
+      login.show(Activation::Off);
+      frame();
+      panel.linked = panel.relayReady = panel.relayStored = false;
+      panel.relayResult = nullptr;
+      session.key(K::Right);
+      frame("activation-bluetooth");
       // Setup stays in context. Pairing and setting the clock never count as a link.
       session.key(K::Open);
       assert(panel.visible && panel.relaySetup && panel.action == SyncPanel::Action::Pair);
@@ -2139,6 +2216,7 @@ int main(int argc, char** argv) {
       assert(!panel.visible && !panel.hasRelay() && strstr(panel.relayResult, "No link"));
       // Reuse an already connected Classic. Approval requires a displayed server.
       panel.pairing = true;
+      session.key(K::Right);
       session.key(K::Open);
       assert(panel.relaySetup && panel.action == SyncPanel::Action::None);
       panel.relayReview.pending = true;
@@ -2699,7 +2777,7 @@ int main(int argc, char** argv) {
   std::vector<uint8_t> serif(std::istreambuf_iterator<char>{serifInput}, {});
   assert(session.addSerif(serif.data(), serif.size()));
   // Replay every 0.3.9 scenario via the real, reversible layout switch.
-  for (auto k : {K::Back, K::Right, K::Right, K::Right, K::Open, K::Left, K::Open}) press(k);
+  for (auto k : {K::Back, K::Right, K::Right, K::Right, K::Right, K::Open, K::Left, K::Open}) press(k);
   assert(session.homes.classic());
   apps();
   press(K::Right);

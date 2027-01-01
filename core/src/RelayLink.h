@@ -104,12 +104,23 @@ struct RelayLink {
     const auto* bytes = packet.bytes.get();
     if (packet.kind != 'G' || !packet.complete() || !next.fromPhone(bytes, n)) return false;
     const auto old = active(store);
+    if (old > 2) return false;
     const unsigned dest = old == 1 ? 2 : 1;
     Scratch tmp;
     const char* key = slot(dest);
     if (store.putBytes(key, bytes, n) != n || store.getBytes(key, tmp.data, n) != n ||
-        memcmp(bytes, tmp.data, n) || store.putUChar(Active, dest) != 1 || active(store) != dest) {
+        memcmp(bytes, tmp.data, n)) {
       store.remove(key);
+      return false;
+    }
+    if (store.putUChar(Active, dest) != 1 || active(store) != dest) {
+      // A readback error can follow a successful commit. Restore the pointer
+      // first. If rollback cannot be verified, keep both complete copies.
+      if (old)
+        store.putUChar(Active, old);
+      else if (store.isKey(Active))
+        store.remove(Active);
+      if (active(store) == old) store.remove(key);
       return false;
     }
     if (old == 1 || old == 2) store.remove(slot(old));

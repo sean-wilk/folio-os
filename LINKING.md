@@ -1,30 +1,44 @@
 # Connect a Classic to your library
 
-Folio Daily can fetch books over Wi-Fi while your phone is off. You need a saved 2.4 GHz network and a link to a Relay library. If you just want to read books from the card, skip setup. Paper stays offline.
+Folio Daily 1.5.3 development builds support reader sign-in with a matching hosted Relay. Paper stays offline. You can also use Daily without an account and read from the card.
 
-## Which library should I open?
+## Link with a phone or computer
 
-Open the address of the library you want the Classic to check. A self-hosted server and the hosted pilot have separate libraries. Signing in on another site leaves the Classic pointing at the old one. Items saved only in a browser stay in that browser.
+1. On the Classic, choose **Menu → Folio Relay → Sign in to Folio**. You can also get there from **Read → Reading tools → Folio Relay**. Charge above 20% first.
+2. If the Classic asks for Wi-Fi, save a 2.4 GHz network once using the steps below. Otherwise, scan the QR with your phone’s camera. On a computer, open **library.getfolio.org/link** and enter the ten characters from the reader. You can also choose **Devices → Enter code** in the hosted library. The code lasts five minutes.
+3. Sign in to your existing Folio library if asked. Check the account and code before choosing a destination. Use **Primary Classic** for your main reader. For a different device, choose **Add a new reader** and give it a name. Additional readers receive deliveries only.
+4. Choose **Send link**. Both screens should now show the same six characters. On the Classic, check that the address is **library.getfolio.org**. Choose **Approve** only if the address and all six characters match your own library. Otherwise choose **Decline**.
+5. Wait for **Classic linked** on the reader. Send a title from **Library** to that reader. Choose **Check now** on the Classic, then refresh **Devices** to see its first Wi-Fi check. **Menu → Updates → On wake** lets Daily collect a queued item when it wakes. You can leave the phone behind.
 
-### Why does the pilot ask for a file after I sign in?
+Only use a code from the Classic you have in hand. Treat the screen as private. The QR identifies a temporary reader key. The browser sends the encrypted reader link when you choose **Send link**. The reader stores it when you approve. Your password stays off the reader. Linking does not turn on sharing of your card contents.
 
-The pilot checks your account before it lets you download your encrypted books. Your browser also needs the key that opens them. The pilot puts that key and access credentials in the recovery file so the server database alone cannot open your books. Keep the file private, including when asking for help.
+**Changing libraries** replaces the saved reader link upon approval. Books already on the card stay there. A previous library’s queue and hosted files stay in that library. A paused reader stays paused until you choose **Resume Relay**.
 
-On your own computer, choose **Remember this browser** when opening the file. If the library is already open, go to **Account → Library access**, expand **Remember this browser** and confirm. Next time, sign in and choose **Unlock on this browser**. The encrypted local copy survives signing out. Avoid this option on shared computers.
+## Save Wi-Fi once
 
-Keep an independent backup. A new browser profile, a different site address or clearing site data can bring the prompt back. If you lose the file but can still unlock the library, choose **Save recovery file** before changing browsers. If you lose every copy of the key, customer support cannot restore access to the encrypted books.
+The sign-in screen uses Wi-Fi saved on the Classic. A network in a self-hosted card file is specific to that file. If you only have that network, save one on the reader first.
 
-## Link the reader once
+- In Folio for Android, use **Reader → Wi-Fi & clock**.
+- In desktop Chrome, open the unlocked library and choose **Devices → Nearby transfers and Wi-Fi setup**. Connect to the Classic over Bluetooth, check the digits on both screens, then open **Reader Wi-Fi**.
 
-1. Open the unlocked library in Chrome on a computer with Bluetooth. Choose **Reader → Link Classic to Relay**.
-2. On an unlinked Classic, choose **Read → Reading tools → Folio Relay → Set up**. To change libraries on a linked Classic, open **Menu → Sync phone**. Choose **Connect phone** or **Pair phone** if a list appears. Leave the setup screen open. This also works with a laptop.
-3. In Chrome choose **Connect Classic**. Check any digits on both screens privately. Once connected, choose **Send Relay link**. Read the whole address on the Classic and accept only if it matches your library. Replacing a link changes which library the reader checks. It does not copy the previous library.
-4. Wait for **Relay linked**. Bluetooth can close now. Return to **Read → Reading tools → Folio Relay** and choose **Check now** with more than 20% battery. This checks the queue over Wi-Fi. If you sent a book, refresh the web library to check for its receipt.
+Once the Classic shows **Wi-Fi saved**, return to **Folio Relay** and choose **Sign in to Folio**. You can finish sign-in in a browser without Bluetooth. If you use a separate personal Daily Brief feed, check its settings before replacing the network. Saving Wi-Fi from the standalone web companion can clear a previous feed key.
 
-If Chrome times out, reopen manual setup on the Classic before trying again. Automatic wake checks are for a remembered phone. They cannot approve a new library. If the link succeeded and a download stalled, check saved Wi-Fi and the delivery queue before pairing again.
+## Other ways to connect
+
+For self-hosting or an older build, open your own library over HTTPS. The hosted sign-in code only links to the hosted service. A browser-only collection stays on that browser.
+
+- **Bluetooth**. On an unlinked Classic choose **Folio Relay → Link with Bluetooth**. On older builds this may say **Set up**. To replace an existing link, open **Menu → Sync phone → Connect phone**. In desktop Chrome choose **Bluetooth or SD** for the reader under **Devices**. In the standalone companion use **Reader → Link Classic to Relay**. Compare the digits, send the link and approve the correct hostname on the Classic.
+- **Card**. Export the private reader file and power the reader off before putting it at `/Folio/relay.json`. Keep the file on the card. It contains keys and may contain Wi-Fi details. A link saved on the reader takes priority. Never put an account recovery file on the card.
+
+## If you’re stuck
+
+- **Expired or cancelled code**. Choose **Retry** or reopen **Sign in to Folio**. If a new name was reserved, reuse it in the same tab or remove the unused entry in **Devices**.
+- **Browser can’t confirm**. If the Classic already says **Classic linked**, choose **Check now** and refresh **Devices**. If it still shows a comparison you can’t verify, choose **Decline**. A successful link and an item receipt are separate.
+- **Asked to unlock**. A password-protected library normally opens with your password in a new browser. An older library may need its original backup once. After a password reset, use a previously trusted browser, a recovery code or the original backup. Keep your recovery method private.
+- **No sign-in option**. Check that you have the Daily build with reader sign-in and a matching hosted service. The QR under **Sync phone** opens the companion for Bluetooth setup.
 
 ## Check one reading place
 
-Use the primary Classic. Additional readers support delivery only. In the web library, open **Reader → Reading sync → Allow reading progress**. On the Classic, turn a page in a book and go Back to save your place. Open **Read → Reading tools → Folio Relay → Reading sync**, turn on **Reading places** and choose **Sync now**.
+In the hosted library, open **Devices → Sync settings → Reading sync** and allow reading progress. On the primary Classic turn a page in a book, then go Back to save your place. In **Menu → Folio Relay → Reading sync**, enable **Reading places** and choose **Sync now**.
 
-The update shares positions for matching editions. It does not upload the books. Article titles are a separate choice. See [reading sync and conflicts](core/MOBILE-LIBRARY.md) for what happens if you read on two devices before syncing.
+This shares positions for matching editions. Article titles are a separate choice. See [reading sync and conflicts](core/MOBILE-LIBRARY.md) for what happens if you read on two devices before syncing.

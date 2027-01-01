@@ -43,6 +43,7 @@ class Homes {
   uint32_t settings = 0;
   folio::Record<uint32_t> preferences;
   Page page = Page::Read, section = Page::Read;
+  static constexpr int MenuRows = 7;
   int cursors[int(Page::Count)]{};
   bool files = false, shares = false;
   const char* problem = nullptr;
@@ -92,7 +93,7 @@ class Homes {
       case Page::GamesList:
         return std::max(2, apps.size());
       case Page::Menu:
-        return 6 + daily.pins.list.count;
+        return MenuRows + daily.pins.list.count;
       case Page::Customise:
         return 4;
     }
@@ -156,20 +157,22 @@ class Homes {
       case 0:
         return sync();
       case 1:
-        return daily.launch(A::Shelf, font, body, "Menu");
+        return tools.openRelay(true);
       case 2:
+        return daily.launch(A::Shelf, font, body, "Menu");
+      case 3:
         page = Page::GamesList;
         break;
-      case 3:
+      case 4:
         page = Page::Customise;
         cursor() = 0;
         break;
-      case 4:
-        return daily.launch(A::Settings, font, body, "Menu");
       case 5:
+        return daily.launch(A::Settings, font, body, "Menu");
+      case 6:
         return daily.sync.openUpdates();
       default: {
-        auto id = daily.pins.list.items[cursor() - 6].id;
+        auto id = daily.pins.list.items[cursor() - MenuRows].id;
         if (!strcmp(id, "#cargo") || !strcmp(id, "#night"))
           daily.game(!strcmp(id, "#cargo"), "Menu");
         else
@@ -214,7 +217,7 @@ class Homes {
         if (apps.size() > 2) return {AppsTab::top(i), 83};
         return {178 + i * 229, 213};
       case Page::Menu:
-        return i < 6 ? Frame{153 + i * 50, 47} : Frame{490 + (i - 6) * 49, 46};
+        return i < MenuRows ? Frame{151 + i * 46, 44} : Frame{511 + (i - MenuRows) * 46, 44};
       case Page::Customise:
         return {158 + i * 108, 100};
     }
@@ -464,32 +467,32 @@ class Homes {
     pageTitle(c, "Menu");
     char updates[64];
     snprintf(updates, sizeof(updates), "Updates    /    %s", daily.sync.modeName());
-    const char* entries[] = {"Sync phone", "Manage apps", "Games", "Customise", "Settings", updates};
-    const A icons[] = {A::Transfer, A::Shelf, A::Resume, A::Marks, A::Settings, A::Calendar};
+    const char* entries[] = {"Sync phone", "Folio Relay", "Manage apps", "Games", "Customise", "Settings", updates};
+    const A icons[] = {A::Transfer, A::Mail, A::Shelf, A::Resume, A::Marks, A::Settings, A::Calendar};
     for (int i = 0; i < size(); ++i) {
       int y = row(i).top;
-      if (i == 6) {
+      if (i == MenuRows) {
         c.box(24, y - 36, 432, 1);
         c.text(38, y - 10, 17, "PINNED", 131, 1, true);
-        if (cursor() >= 6) c.text(230, y - 10, 17, "Side up to unpin", 207, 1, false, true);
+        if (cursor() >= MenuRows) c.text(230, y - 10, 17, "Side up to unpin", 207, 1, false, true);
       }
       if (i == 0)
         DeviceInfo::bluetoothMark(c, 53, y + 13);
-      else if (i == 3) {
+      else if (i == 4) {
         for (int line = 0; line < 3; ++line) {
           c.box(42, y + 16 + line * 9, 24, 2);
           c.box(line == 1 ? 57 : 46, y + 13 + line * 9, 5, 8);
         }
-      } else if (i < 6)
+      } else if (i < MenuRows)
         icon(c, 41, y + 12, icons[i]);
-      c.text(i < 6 ? 87 : 41, y + 33, i < 6 ? 24 : 22, i < 6 ? entries[i] : daily.pins.list.items[i - 6].name,
-             i < 6 ? 315 : 350, 1, true);
+      c.text(i < MenuRows ? 87 : 41, y + 33, i < MenuRows ? 24 : 22, i < MenuRows ? entries[i] : daily.pins.list.items[i - MenuRows].name,
+             i < MenuRows ? 315 : 350, 1, true);
       chevron(c, 429, y + 23);
     }
     if (!daily.pins.list.count) {
-      c.rule(464);
-      c.text(40, 521, 24, "Pin a favourite here", 399, 1, true, false, true);
-      c.text(40, 564, 22, "Open Manage apps and press the upper side button to pin an app.", 399, 4);
+      c.rule(485);
+      c.text(40, 539, 24, "Pin a favourite here", 399, 1, true, false, true);
+      c.text(40, 582, 22, "Open Manage apps and press the upper side button to pin an app.", 399, 4);
     }
   }
   void options(Canvas& c) const {
@@ -519,7 +522,7 @@ class Homes {
   bool inTools() const { return tools.hub(); }
   bool finishRelaySetup() {
     if (!daily.sync.returnFromRelaySetup()) return false;
-    tools.openRelay();
+    tools.openRelay(page == Page::Menu);
     return true;
   }
   bool appInstalled() {
@@ -643,8 +646,8 @@ class Homes {
       if (appList()) apps.leave();
       page = section = Page(move(int(section), sections(), k));
       if (appList()) refresh();
-    } else if (page == Page::Menu && cursor() >= 6 && k == Key::Up) {
-      auto pin = daily.pins.list.items[cursor() - 6];
+    } else if (page == Page::Menu && cursor() >= MenuRows && k == Key::Up) {
+      auto pin = daily.pins.list.items[cursor() - MenuRows];
       problem = daily.pins.toggle(pin.id, pin.name);
       if (cursor() >= size()) cursor() = size() - 1;
     } else if (k != Key::Open)

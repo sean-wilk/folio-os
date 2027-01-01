@@ -344,10 +344,11 @@ class RelayTLS {
   std::optional<TLS> tls;
   std::atomic<bool>& cancel;
   const uint32_t since = millis();
-  bool active() const { return !cancel && millis() - since < 180000; }
+  const uint32_t lifetime;
+  bool active() const { return !cancel && millis() - since < lifetime; }
 
  public:
-  explicit RelayTLS(std::atomic<bool>& stop) : cancel(stop) {}
+  explicit RelayTLS(std::atomic<bool>& stop, uint32_t limit = 180000) : cancel(stop), lifetime(limit) {}
   bool wait() {
     delay(2);
     return active();

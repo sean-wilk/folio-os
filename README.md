@@ -1,8 +1,8 @@
 # Folio OS for the X4 Classic
 
-**Development source · 1.5.2-public-dev · USB installation for one Classic layout**
+**Development source · 1.5.3-public-dev · USB installation for one Classic layout**
 
-[Project website](https://getfolioos.vercel.app/) · [Source repository](https://github.com/sean-wilk/folio-os)
+[Project website](https://getfolio.org/) · [Source repository](https://github.com/sean-wilk/folio-os)
 
 Folio is a quiet reader for EPUB and TXT. Your books stay on your microSD card. Choose a profile when you build.
 
@@ -11,9 +11,9 @@ Folio is a quiet reader for EPUB and TXT. Your books stay on your microSD card. 
 | **Paper** | Offline library, text sizing, chapter navigation, reading positions and sleep artwork. |
 | **Daily** | The reading tools plus Today, articles, apps, games, Bluetooth companion and optional Wi-Fi delivery. |
 
-Paper works without a phone or an account. Daily works locally too. Its pairing QR opens the [public companion](https://folio-relay-production-a67bb8aa.up.railway.app/). Access to a hosted library is separate. There is no built-in private weather or brief endpoint in this edition. Daily can receive a prepared brief over Bluetooth. Wi-Fi supports book downloads and a linked Relay. Card contents are readable to anyone with the card. Read [what is shared and how to turn it off](core/MOBILE-LIBRARY.md) before linking.
+Paper works without a phone or an account. Daily works locally too. To link a hosted library, open **Menu → Folio Relay → Sign in to Folio**. Scan the QR with your phone or type the code in a browser. This requires a compatible Relay deployment. The regular Bluetooth setup stays available. There is no built-in private weather or brief endpoint in this edition. Daily can receive a prepared brief over Bluetooth. Wi-Fi supports book downloads and a linked Relay. Card contents are readable to anyone with the card. Read [what is shared and how to turn it off](core/MOBILE-LIBRARY.md) before linking.
 
-Already installed Daily? [Link your Classic and check your first reading sync](LINKING.md). The guide also explains why the hosted pilot asks for a recovery file and how to remember a private browser.
+Already installed Daily? [Link your Classic and check your first reading sync](LINKING.md). The guide covers saved Wi-Fi, changing libraries and self-hosted setup.
 
 ## Before connecting a reader
 
@@ -72,8 +72,8 @@ Use `daily` or `paper` in place of `all` to build just that profile. The script 
 
 Only these app images are suitable inputs. The build prints their SHA-256 values and writes adjacent `.sha256` files. Toolchain and environment changes can affect hashes. Use the digest from your own trusted build when installing your own image.
 
-- `out/core/Folio-Core-1.5.2-public-dev-X4C-daily.bin`
-- `out/core/Folio-Core-1.5.2-public-dev-X4C-paper.bin`
+- `out/core/Folio-Core-1.5.3-public-dev-X4C-daily.bin`
+- `out/core/Folio-Core-1.5.3-public-dev-X4C-paper.bin`
 
 ### Optional manual steps
 
@@ -98,6 +98,8 @@ python core/test/check.py
 ```
 
 These checks cover simulated USB guardrails, application framing, reading, rendering and state. They cannot establish battery life, chipset compatibility, live sync timing, panel behaviour or physical recovery. The [offline release verifier](core/RELEASE-PREFLIGHT.md) is a separate future-release check. Development builds are ineligible for OTA.
+
+The optional reader handoff test needs Node 22 and a local build of mbedTLS 3.6.6. Build the upstream library, then run `MBEDTLS_ROOT=/path/to/mbedtls-3.6.6 node core/test/activation-crypto.mjs`. The included Web Crypto test sender uses synthetic library credentials. The test never connects to a real service or reader.
 
 ## Licence
 

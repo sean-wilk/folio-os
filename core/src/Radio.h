@@ -27,6 +27,9 @@ extern "C" const uint8_t _binary_x509_crt_bundle_start[], _binary_x509_crt_bundl
 #include "BookPull.h"
 #include "RelayBackups.h"
 #include "RelayPull.h"
+#include "ActivationCrypto.h"
+#include "ActivationTask.h"
+#include <qrcode.h>
 namespace core {
 RTC_DATA_ATTR static PhoneCounts sleepCounts{};
 RTC_DATA_ATTR static uint32_t lastMissedWifi;
@@ -47,6 +50,7 @@ class Radio : public BLECharacteristicCallbacks, public BLESecurityCallbacks, pu
   NetworkKey network{};
   BookPull filePull;
   RelayPull direct;
+  std::unique_ptr<ActivationTask> activation;
   RelayBackups backups;
   uint32_t relayStart = 0, progressAt = 0;
   RelayPull::Step progressShown = RelayPull::Step::Wifi;
@@ -757,6 +761,22 @@ class Radio : public BLECharacteristicCallbacks, public BLESecurityCallbacks, pu
     // transfer.
     return !handoff.preferred;
   }
+  void acceptLink(SyncPanel& ui) {
+    direct.forgetCursor();
+    sharedRevision = {};
+    ui.catalogue.reset();
+    ui.showCatalogue = wantCatalogue = wantTitle = false;
+    shareNow = sendBook = false;
+    backups.load(prefs, ui, direct.config);
+    ui.sharingTitles = titleConsent();
+    ui.deliveryOnly = false;
+    readNow = false;
+    ui.reading = {};
+    ui.reading.consent = ReadingExchange::consent(prefs, direct.config);
+    skipRelay = ui.relayCanSkip = ui.relayOwnWifi = ui.relaySuspended = false;
+    ui.relayReady = ui.relayStored = true;
+    ui.relayResult = nullptr;
+  }
   bool pairing(SyncPanel& ui, DayTransfer& transfer, SyncPanel::Action action) {
     using Action = SyncPanel::Action;
     auto now = millis();
@@ -835,20 +855,7 @@ class Radio : public BLECharacteristicCallbacks, public BLESecurityCallbacks, pu
       relayReceiptAt = 0;
       ack = ui.relayReview.decide(prefs, direct.config, packet, action == Action::RelayApprove, trusted, now);
       if (!strcmp(ack, "relay")) {
-        direct.forgetCursor();
-        sharedRevision = {};
-        ui.catalogue.reset();
-        ui.showCatalogue = wantCatalogue = wantTitle = false;
-        shareNow = sendBook = false;
-        backups.load(prefs, ui, direct.config);
-        ui.sharingTitles = titleConsent();
-        ui.deliveryOnly = false;
-        readNow = false;
-        ui.reading = {};
-        ui.reading.consent = ReadingExchange::consent(prefs, direct.config);
-        skipRelay = ui.relayCanSkip = ui.relayOwnWifi = ui.relaySuspended = false;
-        ui.relayReady = ui.relayStored = true;
-        ui.relayResult = nullptr;
+        acceptLink(ui);
         ui.notice = {"Relay linked",
                      ui.relayPaused ? "Resume Relay in Reading tools."
                      : ui.linked    ? "Open Folio Relay in Reading tools to check for items."
@@ -903,11 +910,12 @@ class Radio : public BLECharacteristicCallbacks, public BLESecurityCallbacks, pu
       return len;
     }
   };
-  static bool ensureTime() {
+  static bool ensureTime(const std::atomic<bool>* stop = nullptr) {
     if (std::time(nullptr) < 1767225600) {
       configTime(0, 0, "time.cloudflare.com", "pool.ntp.org");
       auto start = millis();
-      while (std::time(nullptr) < 1767225600 && millis() - start < 9000) delay(100);
+      while (std::time(nullptr) < 1767225600 && millis() - start < 9000 && !(stop && stop->load()))
+        delay(100);
       if (std::time(nullptr) < 1767225600) return false;
     }
     return true;
@@ -938,6 +946,39 @@ class Radio : public BLECharacteristicCallbacks, public BLESecurityCallbacks, pu
     http.end();
     return result;
   }
+  static void activationQr(ActivationCode& output, const char* url) {
+    // The ESP callback is synchronous and has no context argument. The only
+    // producer is our single foreground Wi-Fi worker. Never use the console
+    // renderer, even on failure.
+    static ActivationCode* target = nullptr;
+    target = &output;
+    esp_qrcode_config_t options{[](esp_qrcode_handle_t qr) {
+                                  const int n = esp_qrcode_get_size(qr);
+                                  if (!target || n < 21 || n > ActivationCode::Max) return;
+                                  for (int y = 0; y < n; ++y)
+                                    for (int x = 0; x < n; ++x)
+                                      if (esp_qrcode_get_module(qr, x, y))
+                                        target->rows[y] |= uint64_t{1} << x;
+                                  target->side = n;
+                                },
+                                10, ESP_QRCODE_ECC_MED};
+    if (esp_qrcode_generate(&options, url) != ESP_OK) output.side = 0;
+    target = nullptr;
+  }
+  void runActivation() {
+    if (!ensureTime(&cancelPull)) {
+      activation->error = "Could not set the clock. Check your network and retry.";
+      return;
+    }
+    if (cancelPull.load()) return;
+    struct Clock {
+      uint32_t now() const { return millis(); }
+      void wait() const { delay(50); }
+    } clock;
+    ActivationCrypto crypto;
+    RelayTLS<DatedClient> link(cancelPull, Activation::Lifetime + 5000);
+    activation->run(crypto, link, clock, activationQr);
+  }
   static void run(void* arg) {
     auto* r = static_cast<Radio*>(arg);
     WiFi.persistent(false);
@@ -950,7 +991,8 @@ class Radio : public BLECharacteristicCallbacks, public BLESecurityCallbacks, pu
     const auto joinBudget = r->direct.running ? r->direct.joinBudget : 12000u;
     while (!r->cancelPull.load() && WiFi.status() != WL_CONNECTED && millis() - start < joinBudget) delay(60);
     if (!r->cancelPull.load() && WiFi.status() == WL_CONNECTED) {
-      if (r->direct.running) {
+      if (r->activation) r->runActivation();
+      else if (r->direct.running) {
         if (Serial) Serial.printf("relay wifi at %u ms\n", unsigned(millis()));
         r->direct.step = RelayPull::Step::Time;
         if (ensureTime()) {
@@ -968,6 +1010,85 @@ class Radio : public BLECharacteristicCallbacks, public BLESecurityCallbacks, pu
     WiFi.mode(WIFI_OFF);
     r->finished.store(true);
     vTaskDelete(nullptr);
+  }
+  void startActivation(SyncPanel& ui, bool transferring) {
+    auto& login = ui.activation;
+    if (fetching || ui.pairing || direct.manual || ui.transferring || ui.backups.checking || transferring ||
+        (relay.active && phase.load() != Phase::Waiting) || (server && server->getConnectedCount()))
+      return login.show(Activation::Error, "Finish the current sync or Bluetooth connection, then retry.");
+    if (!storage || !ui.linked || !network.valid())
+      return login.show(Activation::Error, "Save reader Wi-Fi and try again.");
+    if (battery.load() <= 20) return login.show(Activation::Error, "Charge above 20% to sign in.");
+    if (relay.active) endNearby();
+    setupOpen = false;
+    ui.relayResult = nullptr;
+    cancelPull = false;
+    finished = false;
+    activation.reset(new (std::nothrow) ActivationTask);
+    if (!activation || xTaskCreate(run, "folio-signin", 24576, this, 1, nullptr) != pdPASS) {
+      activation.reset();
+      return login.show(Activation::Error, "Not enough memory. Wake the Classic and retry.");
+    }
+    fetching = true;
+  }
+  bool activationTick(SyncPanel& ui, SyncPanel::Action action) {
+    using Task = ActivationTask;
+    auto& work = *activation;
+    auto& login = ui.activation;
+    const auto stage = work.stage.load();
+    const auto now = millis();
+    const auto decision = work.decision.load();
+    if (finished.load()) {
+      if (decision == Task::Saved) {
+        login.show(Activation::Linked,
+                   work.acknowledged ? nullptr : "The browser may not have received confirmation.");
+        ui.relayResult =
+            ui.relayPaused ? "Linked. Resume Relay to collect items." : "Linked. Choose Check now.";
+      } else if (decision == Task::Cancelled || decision == Task::Declined) {
+        login.show(Activation::Off);
+        ui.relayResult = ui.hasRelay() ? "Cancelled. Previous link unchanged." : "Sign-in cancelled.";
+      } else {
+        login.show(Activation::Error, decision == Task::Expired ? Task::Expiry
+                                      : decision == Task::WriteFailed
+                                          ? "Could not save this link. Retry sign-in."
+                                          : work.error);
+      }
+      activation.reset();
+      fetching = false;
+      return true;
+    }
+    if (decision != Task::Pending) {
+      // A missing web receipt must never undo a successful on-device save.
+      if (now - work.closingAt >= 5000) cancelPull = true;
+      return false;
+    }
+    auto result = Task::Pending;
+    if (action == SyncPanel::Action::SignInCancel) {
+      result = login.phase == Activation::Review ? Task::Declined : Task::Cancelled;
+      if (stage == Task::Starting) cancelPull = true;
+    } else if (stage != Task::Starting && work.expired(now)) result = Task::Expired;
+    else if (action == SyncPanel::Action::SignInApprove) {
+      result = work.approve(prefs, direct.config, login, now);
+      if (result == Task::Saved) acceptLink(ui);
+    }
+    if (result != Task::Pending) {
+      if (stage == Task::Reviewing) work.packet.reset();
+      work.closingAt = millis();
+      work.decision.store(result);
+      login.show(Activation::Closing,
+                 result == Task::Saved ? "Link saved. Confirming with Folio…" : "Closing this sign-in…");
+      return true;
+    }
+    if (stage == Task::Reviewing && login.phase != Activation::Review) {
+      login.review(work.comparison, work.since);
+      return true;
+    }
+    if (stage == Task::Scanning && login.phase == Activation::Joining) {
+      login.show(Activation::Scan);
+      login.code = work.code;
+      return true;
+    }
+    return false;
   }
   void resumePhone(SyncPanel& ui, char result, const char* detail) {
     handoff.finish(result, millis());
@@ -1061,10 +1182,10 @@ class Radio : public BLECharacteristicCallbacks, public BLESecurityCallbacks, pu
     ui.relayOwnWifi = ui.relayReady && direct.config.wifi.valid();
     if (ui.relayReady && Storage.exists(RelayItem::Stage))
       CardSnapshot{nullptr, RelayItem::Stage, nullptr, 0}.removeStage();
-    relayMessage(ui, !storage                         ? "Settings unavailable. Relay disabled."
-                     : !ui.relayReady                 ? (ui.relayStored ? "Link Relay again over Bluetooth."
-                                                                        : "Check /Folio/relay.json on the card.")
-                     : ui.relayPaused                 ? "Relay paused. Resume in Reading tools."
+    relayMessage(ui, !storage         ? "Settings unavailable. Relay disabled."
+                     : !ui.relayReady ? (ui.relayStored ? "Sign in to Folio to replace the link."
+                                                        : "Check /Folio/relay.json on the card.")
+                     : ui.relayPaused ? "Relay paused. Resume in Reading tools."
                      : !ui.linked && !ui.relayOwnWifi ? "Set up Wi-Fi for Relay."
                                                       : "Relay ready. Use Sync selected items.");
   }
@@ -1448,6 +1569,11 @@ class Radio : public BLECharacteristicCallbacks, public BLESecurityCallbacks, pu
   bool downloading() const { return pullingFile || direct.running; }
   bool phoneDownload() const { return pullingFile; }
   void closeStage() {
+    if (activation) {
+      cancelPull = true;
+      auto pending = ActivationTask::Pending;
+      activation->decision.compare_exchange_strong(pending, ActivationTask::Cancelled);
+    }
     if (pullingFile) filePull.file.close();
     if (direct.running) {
       cancelPull = true;
@@ -1538,6 +1664,14 @@ class Radio : public BLECharacteristicCallbacks, public BLESecurityCallbacks, pu
     using Action = SyncPanel::Action;
     const auto action = ui.action;
     ui.action = Action::None;
+    if (activation) return activationTick(ui, action);
+    if (action == Action::SignIn) {
+      startActivation(ui, transfer.active());
+      return true;
+    }
+    // Let a previously started check finish while Retry is visible. The
+    // sign-in screen itself must never start a background Wi-Fi check.
+    if (ui.activation.phase == Activation::Error && (fetching || direct.manual)) home = true;
     if (ui.backups.checking) {
       if (action == Action::CancelCheck) {
         backups.cancel(ui);
