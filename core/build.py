@@ -19,7 +19,7 @@ SDK = PROJECT / "sdk"
 PIN = "4aee76c9d865acfadceb27cd3d44c725b46d9f57"
 PROFILES = ("paper", "daily")
 URL = "https://github.com/Free-Ink/freeink-sdk.git"
-VERSION = "1.5.5-public-dev"
+VERSION = "1.5.6-public-dev"
 
 
 def sha(data):

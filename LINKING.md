@@ -1,6 +1,6 @@
 # Connect a Classic to your library
 
-Folio Daily 1.5.5 development builds support reader sign-in with a matching hosted Relay. Paper stays offline. You can also use Daily without an account and read from the card.
+Folio Daily 1.5.6 development builds support reader sign-in with a matching hosted Relay. Paper stays offline. You can also use Daily without an account and read from the card.
 
 ## Link with a phone or computer
 
@@ -13,6 +13,14 @@ Folio Daily 1.5.5 development builds support reader sign-in with a matching host
 Only use a code from the Classic you have in hand. Treat the screen as private. The QR identifies a temporary reader key. The browser sends the encrypted reader link when you choose **Send link**. The reader stores it when you approve. Your password stays off the reader. Linking does not turn on sharing of your card contents.
 
 **Changing libraries** replaces the saved reader link upon approval. Books already on the card stay there. A previous library’s queue and hosted files stay in that library. A paused reader stays paused until you choose **Resume Relay**.
+
+### If sign-in stops before a code appears
+
+**Check now** uses the library already saved on the Classic. **Sign in to Folio** connects to the hosted library to request a new code. If an old test server has gone offline, use **Sign in to Folio** directly. Leave the existing link in place until both screens match and you approve its replacement.
+
+- **Low memory on Classic** means the reader could not reserve enough memory for a secure connection. Restart once and try again. If it keeps happening, record the firmware version and the error message. Keep codes and passwords private.
+- **Wi-Fi joined** means the reader reached the network but could not establish a secure connection to Folio. Try another network with internet access.
+- If the code expires, choose **Retry** to request a fresh one.
 
 ## Save Wi-Fi on the Classic
 

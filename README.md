@@ -1,6 +1,6 @@
 # Folio OS for the X4 Classic
 
-**Development source · 1.5.5-public-dev · USB installation for one Classic layout**
+**Development source · 1.5.6-public-dev · USB installation for one Classic layout**
 
 [Project website](https://getfolio.org/) · [Source repository](https://github.com/sean-wilk/folio-os)
 
@@ -72,8 +72,8 @@ Use `daily` or `paper` in place of `all` to build just that profile. The script 
 
 Only these app images are suitable inputs. The build prints their SHA-256 values and writes adjacent `.sha256` files. Toolchain and environment changes can affect hashes. Use the digest from your own trusted build when installing your own image.
 
-- `out/core/Folio-Core-1.5.5-public-dev-X4C-daily.bin`
-- `out/core/Folio-Core-1.5.5-public-dev-X4C-paper.bin`
+- `out/core/Folio-Core-1.5.6-public-dev-X4C-daily.bin`
+- `out/core/Folio-Core-1.5.6-public-dev-X4C-paper.bin`
 
 ### Optional manual steps
 
@@ -104,3 +104,17 @@ The optional reader handoff test needs Node 22 and a local build of mbedTLS 3.6.
 ## Licence
 
 Copyright © 2027 Folio OS contributors. Folio's original code, documentation and application examples are licensed under the [GNU General Public License version 3 only](LICENSE), SPDX `GPL-3.0-only`. This software is provided without warranty. Third-party fonts, software, notices and build dependencies keep [their own licences](THIRD_PARTY.md). This source package excludes proprietary hardware backups, private service configuration, the companion, the hosted server and precompiled firmware.
+
+### Reproduce a memory-constrained TLS setup
+
+Daily uses the Classic's external RAM first for mbedTLS allocations of 16 KiB or larger. The allocator is registered once at startup before the radios start. Smaller requests and the fallback use internal RAM. Certificate verification and record sizes are unchanged. Paper has no TLS client.
+
+For the optional host regression, build a separate copy of mbedTLS 3.6.6 with `MBEDTLS_PLATFORM_MEMORY` enabled and point `MBEDTLS_ROOT` to that copy. Run from the repository root.
+
+```sh
+c++ -std=c++20 -Icore/src -I"$MBEDTLS_ROOT/include" core/test/tls-setup.cpp \
+  -L"$MBEDTLS_ROOT/library" -lmbedtls -lmbedx509 -lmbedcrypto -o out/core/tls-setup
+out/core/tls-setup
+```
+
+This test runs the real client setup with a simulated 12 KiB limit on individual internal allocations. It expects allocation failure, success with two external record buffers, and failure again when external RAM is unavailable. Each case frees all allocations. No network traffic is generated. Check the sign-in screen on a physical Classic after using Bluetooth to verify the board's memory layout.

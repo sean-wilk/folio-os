@@ -1214,6 +1214,7 @@ class Radio : public BLECharacteristicCallbacks, public BLESecurityCallbacks, pu
     const auto decision = work.decision.load();
     if (finished.load()) {
       if (decision == Task::Saved) {
+        if (Serial) Serial.println("signin phase=linked");
         login.show(Activation::Linked,
                    work.acknowledged ? nullptr : "The browser may not have received confirmation.");
         ui.relayResult =
@@ -1254,10 +1255,12 @@ class Radio : public BLECharacteristicCallbacks, public BLESecurityCallbacks, pu
       return true;
     }
     if (stage == Task::Reviewing && login.phase != Activation::Review) {
+      if (Serial) Serial.println("signin phase=review");
       login.review(work.comparison, work.since);
       return true;
     }
     if (stage == Task::Scanning && login.phase == Activation::Joining) {
+      if (Serial) Serial.println("signin phase=code");
       login.show(Activation::Scan);
       login.code = work.code;
       return true;

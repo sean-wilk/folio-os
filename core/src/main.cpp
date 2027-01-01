@@ -11,6 +11,7 @@
 #if FOLIO_DAILY
 #include "DayTransfer.h"
 #include "Radio.h"
+#include "TlsMemory.h"
 #include <esp_sleep.h>
 #endif
 
@@ -288,6 +289,7 @@ void setup() {
   Serial.setTxTimeoutMs(0);  // Never stall navigation on a full USB log buffer.
 #if FOLIO_DAILY
   Serial.println("FolioCore/" FOLIO_VERSION "/x4c/daily");
+  if (!core::TlsMemory::install()) Serial.println("TLS memory policy unavailable");
 #else
   Serial.println("FolioCore/" FOLIO_VERSION "/x4c/paper");
 #endif
