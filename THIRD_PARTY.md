@@ -40,3 +40,7 @@ The Python launcher and build scripts use installed Python 3.12, [pioarduino 6.1
 ## USB implementation references
 
 The installer checks the application framing against the [ESP32-S3 image format](https://docs.espressif.com/projects/esptool/en/latest/esp32s3/advanced-topics/firmware-image-format.html). OTA records are checked against the [Espressif OTA record utility](https://github.com/espressif/esp-idf/blob/v5.5.5/components/app_update/otatool.py), [slot selection](https://github.com/espressif/esp-idf/blob/v5.5.5/components/bootloader_support/src/bootloader_utility.c) and [OTA states](https://docs.espressif.com/projects/esp-idf/en/stable/esp32s3/api-reference/system/ota.html). No OTA records are written.
+
+## Optional wireless update lab
+
+The isolated A/B build uses the [Espressif libsodium component](https://components.espressif.com/components/espressif/libsodium) from the pinned Arduino-ESP32 libraries. The package lock for ESP32-S3 identifies version `1.0.22~1`. Host checks link to a separately installed copy of [libsodium](https://github.com/jedisct1/libsodium). Neither its sources nor lab binaries are distributed by this repository.

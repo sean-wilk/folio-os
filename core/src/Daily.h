@@ -7,6 +7,7 @@
 #include "SyncPanel.h"
 #include "Weather.h"
 #include "SleepArt.h"
+#include "SoftwareUpdate.h"
 #include <variant>
 
 namespace core {
@@ -123,6 +124,7 @@ class Daily {
     return {x, y, right - x, 480 - std::min(tileX(previous), tileX(cursor)) - y};
   }
   SyncPanel sync;
+  SoftwareUpdate software;
   void resetLauncher() {
     view.emplace<Home>();
     cursor = 0;
@@ -177,7 +179,11 @@ class Daily {
       return false;
     }
     if (auto* settings = std::get_if<About>(&view)) {
-      if (display.visible)
+      if (software.active())
+        software.key(key);
+      else if (parent && key == Key::Up && !settings->confirm && !display.visible && !sync.visible)
+        software.open();
+      else if (display.visible)
         display.key(key);
       else if (sync.visible) {
         sync.key(key);
@@ -251,22 +257,23 @@ class Daily {
       c.text(24, 218, 27, *error, 432, 5);
       c.hints(nullptr, back, nullptr, nullptr);
     } else {
+      if (software.active()) return software.paint(c);
       if (display.visible) return display.paint(c);
       if (sync.visible) return sync.paint(c);
       const auto& settings = std::get<About>(view);
       pageTitle(c, parent ? "Settings" : "Folio Core");
       if (parent) {
-        c.text(24, 199, 26, "Phone and Wi-Fi", 432, 1, true);
-        c.text(24, 241, 22, "Press OK to pair a phone, refresh your brief or forget a network.", 432, 3);
-        c.rule(322);
-        c.text(24, 374, 26, "Sleep screen", 432, 1, true);
-        c.text(24, 416, 22, "Use either bottom arrow to choose a scene or change motion.", 432, 3);
-        c.rule(495);
-        c.text(24, 547, 26, "Front buttons", 432, 1, true);
-        c.text(24, 589, 22,
-               swapped ? "OK is first. Press Side down to swap OK and Back."
-                       : "Back is first. Press Side down to swap Back and OK.",
-               432, 3);
+        c.text(24, 191, 26, "Phone and Wi-Fi", 432, 1, true);
+        c.text(24, 232, 22, "Press OK to manage connections.", 432, 2);
+        c.rule(276);
+        c.text(24, 319, 26, "Sleep screen", 432, 1, true);
+        c.text(24, 360, 22, "Use either bottom arrow to change it.", 432, 2);
+        c.rule(405);
+        c.text(24, 448, 26, "Software update", 432, 1, true);
+        c.text(24, 489, 22, "Press Side up for firmware updates.", 432, 2);
+        c.rule(534);
+        c.text(24, 578, 26, "Front buttons", 432, 1, true);
+        c.text(24, 619, 22, swapped ? "OK is first. Press Side down to swap." : "Back is first. Press Side down to swap.", 432, 2);
         if (settings.confirm) {
           c.text(24, 710, 23, "Swap OK and Back?", 432, 1, true);
           c.hints("Save", "Cancel", nullptr, nullptr);

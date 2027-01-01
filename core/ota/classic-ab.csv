@@ -1,0 +1,8 @@
+# Lab only. Never flash this table on a stock reader.
+nvs,      data, nvs,     0x9000,   0x5000,
+otadata,  data, ota,     0xe000,   0x2000,
+app0,     app,  ota_0,   0x10000,  0x3f0000,
+app1,     app,  ota_1,   0x400000, 0x3f0000,
+factorydata, data, 0x40, 0x7f0000, 0x7e0000, readonly
+spiffs,   data, spiffs,  0xfd0000, 0x14000,
+coredump, data, coredump,0xfe4000, 0x1c000,

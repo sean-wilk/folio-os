@@ -697,6 +697,8 @@ class ReadingTools {
       c.text(24, 628, 20,
              notice ? notice
              : row == 0 && setting.remote.ceiling < BookMode::All ? "Allow All books in Devices on the web, then use Check now."
+             : row == 0 && setting.needsReview() && setting.remote.mode == BookMode::All
+                 ? "Press Select, then Confirm to copy all supported EPUBs to Relay."
              : row == 0 ? "Copy current and new EPUBs to Relay. Check now scans your bookshelf."
              : row == 1 ? "Share titles. Only copy EPUBs you pick."
              : row == 2 ? "Stop book uploads. Keep existing copies and receive books you send."
@@ -927,7 +929,11 @@ class ReadingTools {
         c.hints("Select", "Back");
         return;
       }
-      help = selectedRow == Copies && sync.bookSync.remote.revision ? "Choose what goes to Relay or download a book."
+      const bool reviewBooks = sync.bookSync.needsReview() && !sync.relayBusy && !sync.relayPaused &&
+                               !sync.relaySuspended && !sync.relayCanSkip;
+      help = reviewBooks && selectedRow == Check ? "Press Next, then Select to review book sync."
+             : reviewBooks && selectedRow == Copies ? "Press Select to choose which books to copy."
+             : selectedRow == Copies && sync.bookSync.remote.revision ? "Choose what goes to Relay or download a book."
              : selectedRow == Copies ? "Share a list or back up one EPUB."
              : selectedRow == Skip ? "Keep the failed item queued and check for another."
              : selectedRow == Places ? "Share article titles or resume reading across devices."

@@ -1,6 +1,6 @@
 # Folio OS for the X4 Classic
 
-**Development source · 1.5.7-public-dev · USB installation for one Classic layout**
+**Development source · 1.6.0-public-dev · USB installation for one Classic layout**
 
 [Project website](https://getfolio.org/) · [Source repository](https://github.com/sean-wilk/folio-os)
 
@@ -24,6 +24,8 @@ Already installed Daily? [Link your Classic and check your first reading sync](L
 - Use a fresh source extraction on a trusted local computer. Verify the distribution against a trusted SHA-256 record before running any script. A checksum only detects differences from that record. There is no signed production firmware here.
 - Choose a new, private backup directory **outside the source tree** on local storage. Its parent must already exist. Use your own encrypted storage with access restricted to your user. Keep the full folder, including the install record. It can contain Wi-Fi credentials, pairing material, usage history and proprietary factory data. Never upload or share it.
 - No generic Upload, Erase, merged factory image, SD update or OTA. If a safety check fails, stop. Do not bypass the check.
+
+**Wireless updates are experimental.** The [1.6 OTA lab](core/ota/README.md) can be tested without a reader. The normal installer and both regular firmware profiles preserve the original partition layout.
 
 ## Build and install in one command
 
@@ -72,8 +74,8 @@ Use `daily` or `paper` in place of `all` to build just that profile. The script 
 
 Only these app images are suitable inputs. The build prints their SHA-256 values and writes adjacent `.sha256` files. Toolchain and environment changes can affect hashes. Use the digest from your own trusted build when installing your own image.
 
-- `out/core/Folio-Core-1.5.7-public-dev-X4C-daily.bin`
-- `out/core/Folio-Core-1.5.7-public-dev-X4C-paper.bin`
+- `out/core/Folio-Core-1.6.0-public-dev-X4C-daily.bin`
+- `out/core/Folio-Core-1.6.0-public-dev-X4C-paper.bin`
 
 ### Optional manual steps
 

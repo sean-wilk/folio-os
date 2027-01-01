@@ -144,3 +144,25 @@ test('CLI exit codes distinguish package checks, malformed inputs and blocked re
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('split rehearsal refuses unidentified bytes, an altered boot record or a changed resource area', async () => {
+  const { audit } = await import('../ota/kit.mjs')
+  const { crc32 } = await import('node:zlib')
+  const stock = backup()
+  stock.write('XTSF', 0x7f0000)
+  for (const [p, seq] of [[0xe000, 3], [0xf000, 2]]) {
+    stock.writeUInt32LE(seq, p)
+    stock.writeUInt32LE(2, p + 24)
+    stock.writeUInt32LE(crc32(stock.subarray(p, p + 4), 0xffffffff), p + 28)
+  }
+  const current = Buffer.from(stock)
+  image('1.5.7-dev').copy(current, 0x10000)
+  const recorded = hash(stock)
+  const inspect = () => audit(stock, recorded, current, hash(current))
+  assert.equal(inspect().otaEligible, false)
+  for (const offset of [0x400000, 0x3fffff, 0xe018, 0xf01c, 0x7f0100, 0x4000, 0x8012]) {
+    current[offset] ^= 1
+    assert.throws(inspect)
+    current[offset] ^= 1
+  }
+})

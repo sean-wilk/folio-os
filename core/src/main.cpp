@@ -13,10 +13,13 @@
 #include "Radio.h"
 #include "TlsMemory.h"
 #include <esp_sleep.h>
+#if FOLIO_AB_LAB
+#include <esp_timer.h>
+#endif
 #endif
 
 // The pinned Arduino core would otherwise confirm a pending OTA during
-// initArduino(), before setup. Neither Classic profile accepts an OTA.
+// initArduino(), before setup. Only the separate A/B lab build can confirm after diagnostics.
 extern "C" bool verifyRollbackLater() { return true; }
 
 extern "C" const uint8_t folio_font[], folio_font_end[];
@@ -34,6 +37,10 @@ BatteryMonitor battery;
 freeink::Rtc rtc;
 #if FOLIO_DAILY
 core::Radio wireless;
+#if FOLIO_AB_LAB
+uint32_t reviewVisibleAt;
+#endif
+static constexpr char identity[] = "FolioCore/" FOLIO_VERSION "/x4c/daily";
 #endif
 core::Session session;
 core::Idle idle;
@@ -174,6 +181,11 @@ void dispatch(core::Press press) {
 #if FOLIO_DAILY
   // Button traces would disclose a password typed with the on-screen keyboard.
   const bool privateInput = session.daily.sync.wifi.showing();
+#if FOLIO_AB_LAB
+  const auto before = session.daily.software.view;
+  if (key == core::Key::Open && before == core::SoftwareUpdate::View::Confirm &&
+      int32_t(press.at - reviewVisibleAt) < 500) return;
+#endif
   const auto& activation = session.daily.sync.activation;
   if (key == core::Key::Open && activation.phase == core::Activation::Review && !activation.accepts(press.at))
     return;
@@ -222,6 +234,10 @@ void dispatch(core::Press press) {
     drawn = millis();
     screen.displayBuffer(turns % 10 ? EInkDisplay::FAST_REFRESH : EInkDisplay::HALF_REFRESH, true);
   }
+#if FOLIO_AB_LAB
+  if (session.daily.software.view == core::SoftwareUpdate::View::Confirm && before != session.daily.software.view)
+    reviewVisibleAt = millis();
+#endif
   ++turns;
   const uint32_t panel = millis() - drawn;
   const uint32_t draw = drawn - started;
@@ -288,14 +304,28 @@ void setup() {
   Serial.begin(115200);
   Serial.setTxTimeoutMs(0);  // Never stall navigation on a full USB log buffer.
 #if FOLIO_DAILY
-  Serial.println("FolioCore/" FOLIO_VERSION "/x4c/daily");
+  Serial.println(identity);
   if (!core::TlsMemory::install()) Serial.println("TLS memory policy unavailable");
 #else
   Serial.println("FolioCore/" FOLIO_VERSION "/x4c/paper");
 #endif
   keys.begin();
 #if FOLIO_DAILY
-  if (esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_TIMER) runPocket();
+#if FOLIO_AB_LAB
+  core::ota::Device otaDevice;
+  const bool trial = otaDevice.trial();
+  esp_timer_handle_t trialTimeout = nullptr;
+  if (trial) {
+    // Never confirm a trial stuck in panel init, card access or rendering.
+    esp_timer_create_args_t timer{};
+    timer.name = "folio-trial";
+    timer.callback = [](void*) { esp_restart(); };
+    if (esp_timer_create(&timer, &trialTimeout) != ESP_OK ||
+        esp_timer_start_once(trialTimeout, 45000000) != ESP_OK) esp_restart();
+  }
+  if (!trial)
+#endif
+    if (esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_TIMER) runPocket();
 #endif
   // Capture taps during panel initialisation, SD mount, indexing and font setup.
   // The debounce state machine ignores the held wake key until release.
@@ -324,7 +354,8 @@ void setup() {
     session.daily.sync.articles = &session.home.inbox;
     wireless.begin(session.daily.sync, session.daily.weather, rtc);
   }
-  if (ready) session.addSerif(folio_serif, folio_serif_end - folio_serif);
+  const bool fontsReady = ready && session.addSerif(folio_serif, folio_serif_end - folio_serif);
+  (void)fontsReady;
 #endif
   idle.begin(millis(), HWCDC::isPlugged());
   info.usb = idle.usb();
@@ -344,6 +375,15 @@ void setup() {
                   unsigned(uxTaskGetStackHighWaterMark(nullptr)));
   } else
     Serial.println("Folio display, PSRAM or font unavailable");
+#if FOLIO_AB_LAB
+  if (trial) {
+    const bool healthy = ready && mounted && pending && sampler && fontsReady && turns &&
+                         ESP.getPsramSize() >= 4000000 && millis() < 30000;
+    if (!core::ota::validateTrial(otaDevice, healthy)) esp_restart();
+    esp_timer_stop(trialTimeout);
+    esp_timer_delete(trialTimeout);
+  }
+#endif
   lastInput = millis();
   idle.activity(lastInput);
   Serial.printf("startup ready at %u ms\n", unsigned(lastInput));
@@ -361,6 +401,32 @@ void loop() {
     const bool quiet = core::quietForBackground(tick, lastInput, queued);
 #if FOLIO_DAILY
     auto& panel = session.daily.sync;
+#if FOLIO_AB_LAB
+    auto& update = session.daily.software;
+    if (update.work()) {
+      // The screen has already shown the requested operation. Use the
+      // foreground exclusively while installing. Never retain buffered approvals.
+      const auto result = wireless.softwareUpdate(update, panel, transfer.active(),
+          [] {
+            auto power = battery.readStatus();
+            return power.percentageKnown && power.millivoltsKnown &&
+                   core::ota::stableBattery(power.percentage, power.millivolts);
+          },
+          [] {
+            session.daily.software.view = core::SoftwareUpdate::View::Writing;
+            paintPage();
+            screen.displayBuffer(EInkDisplay::FAST_REFRESH, true);
+          }, identity);
+      update.finish(result);
+      paintPage();
+      screen.displayBuffer(EInkDisplay::FAST_REFRESH, true);
+      if (result == core::ota::Result::Restart) esp_restart();
+      xQueueReset(pending);
+      lastInput = millis();
+      idle.activity(lastInput);
+      return;
+    }
+#endif
     panel.editable =
         !session.library.current() && (session.canReceive() || (panel.visible && !panel.updates));
     bool repaint = wireless.poll(panel, transfer, session.allowWeather(), quiet,

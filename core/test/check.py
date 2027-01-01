@@ -1,6 +1,7 @@
 """Compile the actual core and pinned SDK against a private test card."""
 
 import hashlib
+import os
 import json
 import struct
 import subprocess as sp
@@ -115,6 +116,8 @@ def run():
                 "-isystem",
                 aj,
                 "-DFOLIO_DAILY=" + str(int(profile == "daily")),
+                *(["-DFOLIO_AB_LAB=1", "-I" + os.environ["SODIUM_PREFIX"] + "/include"]
+                  if profile == "daily" and "--ota-ui" in sys.argv else []),
                 HERE / "test/session.cpp",
                 *objs,
                 "-o",
