@@ -106,5 +106,38 @@ static void wifiTests() {
   assert(!saved.replace(prefs, changed) && saved.count == 1);
   prefs.full = false;
   assert(saved.replace(prefs, changed) && !saved.count && prefs.bytes.empty());
+  // Cover every printable password character. Pressing Back must discard
+  // the draft. The side keys can reach Join without entering a character.
+  WifiPanel kb;
+  kb.view = WifiPanel::Typing;
+  bool reachable[127]{};
+  for (int i = 0; i < 95; ++i) {
+    kb.cursor = i;
+    kb.key(Key::Open);
+    auto ch = unsigned(kb.input.password[0]);
+    assert(ch >= 32 && ch < 127 && !reachable[ch]);
+    reachable[ch] = true;
+    kb.cursor = 97;
+    kb.key(Key::Open);
+    assert(!kb.input.password[0]);
+  }
+  kb.cursor = 0;
+  kb.key(Key::Up);
+  kb.key(Key::Open);
+  assert(kb.view == WifiPanel::Typing);
+  kb.key(Key::Down);
+  for (int i = 0; i < 80; ++i) kb.key(Key::Open);
+  assert(strlen(kb.input.password) == 63);
+  kb.key(Key::Back);
+  assert(kb.view == WifiPanel::Detail);
+  for (auto b : kb.input.password) assert(!b);
+  kb.open(true);
+  kb.scanned(scan, true);
+  kb.key(Key::Left);
+  assert(kb.row == scan.count);
+  kb.key(Key::Open);
+  assert(kb.view == WifiPanel::Scanning);
+  kb.key(Key::Back);
+  assert(kb.cancel);
   std::cout << "PASS · Wi-Fi migration, preservation, capacity, removal, scan, fallback and time budget\n";
 }
