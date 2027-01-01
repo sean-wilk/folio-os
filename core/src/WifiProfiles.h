@@ -7,6 +7,12 @@ namespace core {
 // to the reader, independent of which access point carries a request.
 struct WifiEntry {
   char ssid[33]{}, password[64]{};
+  bool fromPhone(const NetworkKey& sent, const char* selected) {
+    if (!sent.valid() || !selected || !*selected || strcmp(sent.ssid, selected)) return false;
+    strcpy(ssid, sent.ssid);
+    strcpy(password, sent.password);
+    return true;
+  }
   bool valid() const {
     if (!ssid[0] || ssid[32] || password[63] || strlen(password) < 8) return false;
     for (auto p = password; *p; ++p)
@@ -78,6 +84,13 @@ struct WifiProfiles {
     }
     *this = next;
     return true;
+  }
+  // A delayed test result belongs only to the selected live setup session.
+  template <typename Store>
+  bool saveTested(Store& s, const WifiEntry& entry, const char* selected, bool live, bool joined) {
+    if (!live || !joined || !selected || strcmp(entry.ssid, selected)) return false;
+    auto next = *this;
+    return next.put(entry) && replace(s, next);
   }
   // One NVS blob. Leave the legacy blob alone until the owner makes a change.
   template <typename Store> bool replace(Store& s, const WifiProfiles& next) {

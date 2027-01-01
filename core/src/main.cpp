@@ -363,6 +363,10 @@ void loop() {
         !session.library.current() && (session.canReceive() || (panel.visible && !panel.updates));
     bool repaint = wireless.poll(panel, transfer, session.allowWeather(), quiet,
                                  firstBeacon.take(tick, lastInput, queued));
+    if (panel.wifi.view == core::WifiPanel::Phone && !panel.pairing && !panel.pairAfterFetch) {
+      panel.wifi.finish("Phone setup closed. Choose Use phone to try again.");
+      repaint = true;
+    }
     if (session.homes.finishRelaySetup()) repaint = true;
     const bool relayRescan = panel.downloads.scan && panel.editable && panel.relayBook;
     if (panel.downloads.scan && panel.editable) {

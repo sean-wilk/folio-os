@@ -52,7 +52,7 @@ class Radio : public BLECharacteristicCallbacks, public BLESecurityCallbacks, pu
   struct WifiCheck {
     WifiEntry test;
     WifiSurvey survey;
-    bool scanning = false, ok = false;
+    bool scanning = false, ok = false, phone = false;
     ~WifiCheck() {
       volatile char* p = test.password;
       for (size_t i = 0; i < sizeof(test.password); ++i) p[i] = 0;
@@ -82,6 +82,10 @@ class Radio : public BLECharacteristicCallbacks, public BLESecurityCallbacks, pu
   BLECharacteristic* options = nullptr;
   BLECharacteristic* batteryLevel = nullptr;
   BLECharacteristic* relayCapability = nullptr;
+  BLECharacteristic* wifiCapability = nullptr;
+  // Set only for the selected network's foreground Bluetooth session.
+  char wifiTarget[33]{};
+  uint32_t wifiReplyAt = 0;
   uint16_t clockHandle = 0xffff;
   std::atomic<bool> setupOpen{false};
   bool skipRelay = false;
@@ -267,6 +271,11 @@ class Radio : public BLECharacteristicCallbacks, public BLESecurityCallbacks, pu
       return;
     }
     const char kind = packet.kind ? packet.kind : ch->getData()[0];
+    if (*wifiTarget && (wifiReplyAt || (kind != 'T' && kind != 'P' && kind != 'C') ||
+                        (kind == 'C' && !setupAllowed(desc)))) {
+      record(Event::WriteDenied);
+      return;
+    }
     if (kind == 'T' && !packet.kind) {
       clockHandle = desc->conn_handle;
       clockAccepted = false;
@@ -320,6 +329,13 @@ class Radio : public BLECharacteristicCallbacks, public BLESecurityCallbacks, pu
     if ((returnOnly && !known) ||
         (passive && (!known || !Delivery::scope(remembered.mode) || currentMode.load() == 'O'))) {
       ch->setValue("closed");
+      return;
+    }
+    if (ch == wifiCapability) {
+      // Never expose the scan, the saved list, or any password.
+      char value[40]{};
+      snprintf(value, sizeof(value), "wifi1:%s", wifiTarget);
+      ch->setValue(setupAllowed(desc) ? value : "closed");
       return;
     }
     if (ch == relayCapability) {
@@ -494,6 +510,10 @@ class Radio : public BLECharacteristicCallbacks, public BLESecurityCallbacks, pu
           "d8a8cb0b-f116-42b6-bc9b-cf1c946ce13a",
           BLECharacteristic::PROPERTY_READ | BLECharacteristic::PROPERTY_READ_AUTHEN);
       if (relayCapability) relayCapability->setCallbacks(this);
+      wifiCapability = service->createCharacteristic(
+          "d8a8cb0c-f116-42b6-bc9b-cf1c946ce13a",
+          BLECharacteristic::PROPERTY_READ | BLECharacteristic::PROPERTY_READ_AUTHEN);
+      if (wifiCapability) wifiCapability->setCallbacks(this);
       options->setCallbacks(this);
       policy->setCallbacks(this);
       tx->setCallbacks(this);
@@ -521,6 +541,8 @@ class Radio : public BLECharacteristicCallbacks, public BLESecurityCallbacks, pu
       packet.reset();
       passive = newPairing = clockAccepted = false;
       returnOnly = handoff.returning;
+      wifiReplyAt = 0;
+      strcpy(wifiTarget, ui.wifi.view == WifiPanel::Phone ? ui.wifi.input.ssid : "");
       snprintf(ui.match, sizeof(ui.match), "%04u", unsigned(esp_random() % 10000));
       snprintf(hello, sizeof(hello), "ready-%s.2", ui.match);
       phase.store(Phase::Waiting);
@@ -550,6 +572,9 @@ class Radio : public BLECharacteristicCallbacks, public BLESecurityCallbacks, pu
       std::lock_guard<std::mutex> lock(gate);
       accepting = false;
       relayReceiptAt = 0;
+      wifiReplyAt = 0;
+      memset(wifiTarget, 0, sizeof(wifiTarget));
+      if (wifiCapability) wifiCapability->setValue("closed");
       if (!returnOnly) ui.notice.end(interrupted || packet.kind, timedOut);
       returnOnly = false;
       if (handoff.returning) {
@@ -739,9 +764,30 @@ class Radio : public BLECharacteristicCallbacks, public BLESecurityCallbacks, pu
       ack = ok ? "saved" : "failed";
     } else if (packet.kind == 'C') {
       NetworkKey sent{};
+      ok = storage && sent.parse(packet.bytes.get(), packet.length, network.token);
+      if (*wifiTarget) {
+        // Keep the completed packet locked against new writes. Android polls
+        // the existing receipt while the Wi-Fi task tests this password.
+        wifiCheck.reset(new (std::nothrow) WifiCheck);
+        if (ok && wifiCheck && clockAccepted && setupOpen && phase.load() == Phase::Ready &&
+            ui.wifi.view == WifiPanel::Phone && wifiCheck->test.fromPhone(sent, wifiTarget)) {
+          wifiCheck->phone = true;
+          cancelPull = finished = false;
+          fetching = xTaskCreate(run, "folio-wifi", 12288, this, 1, nullptr) == pdPASS;
+          if (fetching) {
+            ui.wifi.view = WifiPanel::Joining;
+            ack = "pending";
+            return true;
+          }
+        }
+        wifiCheck.reset();
+        finishWifiPhone(ui, false, ok && strcmp(sent.ssid, wifiTarget)
+                                      ? "The names differ. Choose the same network on both devices."
+                                      : "Could not test Wi-Fi. Try again.");
+        return true;
+      }
       auto next = network;
-      ok = storage && sent.parse(packet.bytes.get(), packet.length) && next.provision(sent) &&
-           network.replace(prefs, next);
+      ok = ok && next.provision(sent) && network.replace(prefs, next);
       if (ok) wifiChanged(ui);
       ack = ok ? "linked" : "failed";
     } else {
@@ -807,6 +853,13 @@ class Radio : public BLECharacteristicCallbacks, public BLESecurityCallbacks, pu
     if (handoff.returning && (next == Phase::Lost || next == Phase::Failed || now - handoff.since >= 75000)) {
       stop(ui);
       return true;
+    }
+    if (wifiReplyAt) {
+      if (action == Action::Stop || next == Phase::Lost || next == Phase::Failed || now - wifiReplyAt >= 3000) {
+        stop(ui);
+        return true;
+      }
+      return false;
     }
     // Let the sender read the saved receipt before yielding Bluetooth to Wi-Fi.
     // An unrelated foreground sync must never be closed by a Relay setup.
@@ -1034,13 +1087,38 @@ class Radio : public BLECharacteristicCallbacks, public BLESecurityCallbacks, pu
     direct.attempted = false;
     interval = 0;
   }
+  // Called with gate held. Confirmation means the tested entry was persisted.
+  void finishWifiPhone(SyncPanel& ui, bool ok, const char* message) {
+    ui.wifi.finish(message);
+    wifiReplyAt = millis();
+    ack = ok ? "linked" : "wifi-failed";
+    packet.reset();
+    interrupted = false;
+    record(ok ? Event::SettingsSaved : Event::SaveFailed);
+  }
   bool wifiTick(SyncPanel& ui, bool transferring) {
     auto& w = ui.wifi;
     if (wifiCheck) {
-      if (w.cancel) cancelPull = true;
+      if (w.cancel || (wifiCheck->phone && phase.load() != Phase::Ready)) cancelPull = true;
       if (!finished.load()) return false;
       auto job = std::move(wifiCheck);
       fetching = false;
+      if (job->phone) {
+        std::lock_guard<std::mutex> lock(gate);
+        const bool live = !w.cancel && !cancelPull && accepting && clockAccepted && setupOpen &&
+                          ui.visible && ui.pairing && w.view == WifiPanel::Joining &&
+                          phase.load() == Phase::Ready && packet.complete() && packet.kind == 'C';
+        const bool saved = network.saveTested(prefs, job->test, wifiTarget, live, job->ok);
+        if (saved) {
+          wifiChanged(ui);
+          wifiState = 'S';
+        }
+        finishWifiPhone(ui, saved, saved ? "Joined and saved. Folio will reconnect for sync."
+                                   : !live ? "Setup stopped. Saved networks are unchanged."
+                                   : !job->ok ? "Could not join. Check the password and signal, then retry."
+                                              : "Joined but could not save. Check Saved for free space.");
+        return true;
+      }
       if (w.cancel) {
         w.clearPassword();
         w.cancel = false;
@@ -1919,7 +1997,7 @@ class Radio : public BLECharacteristicCallbacks, public BLESecurityCallbacks, pu
       ui.message = "Finishing the current Wi-Fi check.";
       return true;
     }
-    if (ui.wifi.showing()) return wifiTick(ui, transfer.active());
+    if (ui.wifi.showing() && action != Action::Pair) return wifiTick(ui, transfer.active());
     const bool early = FirstBeacon::eligible(firstBeacon, ui.plan.mode(), ui.downloads.count());
     if (action == Action::Pair) {
       ui.notice = {};

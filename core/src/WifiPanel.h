@@ -1,14 +1,16 @@
 #pragma once
 #include "Chrome.h"
 #include "WifiProfiles.h"
+#include "WifiKeyboard.h"
 
 namespace core {
 struct WifiPanel {
-  enum View { Closed, Scanning, List, Detail, Typing, Joining, Forget, Result };
+  enum View { Closed, Scanning, List, Detail, Phone, Typing, Joining, Forget, Result };
   View view = Closed;
   WifiSurvey nearby;
   char saved[WifiProfiles::Max][33]{};
-  int count = 0, row = 0, choice = 0, cursor = 0;
+  int count = 0, row = 0, choice = 0;
+  WifiKeyboard keyboard;
   bool savedTab = false, fromMenu = false, cancel = false, removing = false;
   WifiEntry input;
   const char* note = nullptr;
@@ -53,34 +55,14 @@ struct WifiPanel {
   }
   int size() const { return savedTab ? count : nearby.count; }
   bool known() const { return index(input.ssid) >= 0; }
-  static constexpr char keys[] =
-      "abcdefghijklmnopqrstuvwxyz"
-      "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
-      "0123456789"
-      "!@#$%^&*()-_=+[]{};:'\",.<>/?\\|`~";
-  static_assert(sizeof(keys) == 95);
   void type(Key k) {
-    if (k == Key::Back) {
-      clearPassword();
-      view = Detail;
-      return;
-    }
-    if (horizontal(k)) {
-      if (cursor >= 100) return;
-      if (cursor >= 90) {
-        int column = cursor >= 97 ? 5 : cursor >= 94 ? 4 : cursor - 90;
-        int next = move(column, 6, k);
-        cursor = next == 5 ? 97 : 90 + next;
-      } else cursor = cursor / 10 * 10 + move(cursor % 10, 10, k);
-    }
-    else if (k == Key::Up || k == Key::Down) cursor = move(cursor / 10, 11, k) * 10 + cursor % 10;
-    else if (k == Key::Open) {
-      auto n = strlen(input.password);
-      if (cursor >= 100) {
-        if (n >= 8) view = Joining;
-      } else if (cursor >= 97) {
-        if (n) input.password[n - 1] = 0;
-      } else if (n < 63) input.password[n] = cursor >= 94 ? ' ' : keys[cursor];
+    switch (keyboard.type(k, input.password)) {
+      case WifiKeyboard::Stay: break;
+      case WifiKeyboard::Cancel:
+        clearPassword();
+        view = Detail;
+        break;
+      case WifiKeyboard::Join: view = Joining; break;
     }
   }
   void key(Key k) {
@@ -98,18 +80,18 @@ struct WifiPanel {
       else if (k == Key::Back) view = Detail;
     } else if (view == Detail) {
       if (k == Key::Back) view = List;
-      else if (known() && k != Key::Open) choice = move(choice, 3, k);
+      else if (k != Key::Open) choice = move(choice, known() ? 4 : 2, k);
       else if (k == Key::Open) {
         if (known() && choice == 0) view = Joining;
-        else if (known() && choice == 2) view = Forget;
+        else if (known() && choice == 3) view = Forget;
         else if (!known() && count == WifiProfiles::Max) {
           savedTab = true;
           row = 0;
           finish("Six networks saved. Forget a network in Saved to make room.");
         } else {
-          cursor = 0;
+          keyboard = {};
           clearPassword();
-          view = Typing;
+          view = choice == (known() ? 1 : 0) ? Phone : Typing;
         }
       }
     } else if (view == List) {
@@ -134,26 +116,6 @@ struct WifiPanel {
         else view = Detail;
       }
     }
-  }
-  void keyboard(Canvas& c) const {
-    c.text(24, 184, 24, input.ssid, 432, 1, true);
-    char line[64];
-    auto n = strlen(input.password);
-    snprintf(line, sizeof(line), "Password   /   %u of 63 characters", unsigned(n));
-    c.text(24, 222, 21, line);
-    c.text(24, 258, 19, "Side keys move rows. Top row ↑ to join.");
-    for (int i = 0; i < 94; ++i) {
-      const int x = 25 + 43 * (i % 10), y = 278 + 40 * (i / 10);
-      char ch[] = {keys[i], 0};
-      c.text(x, y + 28, 24, ch, 42, 1, true, true);
-      if (cursor == i) c.outline(x, y, 42, 40);
-    }
-    c.text(197, 667, 20, "Space", 128, 1, true, true);
-    c.text(326, 667, 20, "Delete", 128, 1, true, true);
-    if (cursor >= 94 && cursor < 100) c.outline(cursor < 97 ? 197 : 326, 638, 128, 40);
-    c.text(24, 720, 21, n < 8 ? "Enter at least 8 characters" : "Join and save", 432, 1, true, true);
-    if (cursor >= 100) c.outline(24, 688, 432, 48);
-    c.hints(cursor >= 100 ? (n >= 8 ? "Join" : nullptr) : cursor >= 97 ? "Delete" : "Add", "Cancel", "Left", "Right");
   }
   void list(Canvas& c) const {
     char line[64];
@@ -201,7 +163,7 @@ struct WifiPanel {
   void paint(Canvas& c) const {
     pageTitle(c, "Wi-Fi");
     if (view == List) return list(c);
-    if (view == Typing) return keyboard(c);
+    if (view == Typing) return keyboard.paint(c, input);
     if (view == Scanning || view == Joining) {
       c.text(24, 255, 27, cancel ? "Stopping…" : view == Scanning ? "Looking for networks…" : "Joining Wi-Fi…", 432, 2, true);
       if (view == Joining) c.text(24, 347, 23, input.ssid, 432, 3);
@@ -221,15 +183,18 @@ struct WifiPanel {
       if (known()) {
         c.text(24, 325, 21, index(input.ssid) == 0 ? "Saved   /   First choice" : "Saved");
         c.item(364, "Join and use first", choice == 0);
-        c.item(447, "Change password", choice == 1);
-        c.item(530, "Forget network", choice == 2);
-        c.text(24, 657, 20, "Folio turns Wi-Fi off after each check.", 432, 2);
+        c.item(440, "Use phone", choice == 1);
+        c.item(516, "Enter password", choice == 2);
+        c.item(592, "Forget network", choice == 3);
+        c.text(24, 706, 19, "Folio turns Wi-Fi off after each check.", 432, 2);
         c.hints("Select", "Back");
       } else {
-        c.item(358, "Enter password", true);
-        c.text(24, 490, 22, "Folio tests the connection before saving it. Your other networks stay saved.", 432, 4);
-        c.text(24, 631, 20, "Prefer typing on a phone? Use Menu → Sync phone, then Wi-Fi & clock in Folio.", 432, 3);
-        c.hints("Select", "Back", nullptr, nullptr);
+        c.item(335, "Use phone", choice == 0);
+        c.item(419, "Enter on Classic", choice == 1);
+        c.text(24, 554, 22, choice ? "Use the upper side key for Shift or Caps Lock. The lower key switches to numbers."
+                                   : "Connect in Folio for Android. Type the password on your phone or choose a Wi-Fi QR image.", 432, 4);
+        c.text(24, 696, 19, "Saved networks stay on your Classic.", 432, 1);
+        c.hints("Select", "Back");
       }
     }
   }

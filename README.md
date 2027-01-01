@@ -1,6 +1,6 @@
 # Folio OS for the X4 Classic
 
-**Development source · 1.5.4-public-dev · USB installation for one Classic layout**
+**Development source · 1.5.5-public-dev · USB installation for one Classic layout**
 
 [Project website](https://getfolio.org/) · [Source repository](https://github.com/sean-wilk/folio-os)
 
@@ -72,8 +72,8 @@ Use `daily` or `paper` in place of `all` to build just that profile. The script 
 
 Only these app images are suitable inputs. The build prints their SHA-256 values and writes adjacent `.sha256` files. Toolchain and environment changes can affect hashes. Use the digest from your own trusted build when installing your own image.
 
-- `out/core/Folio-Core-1.5.4-public-dev-X4C-daily.bin`
-- `out/core/Folio-Core-1.5.4-public-dev-X4C-paper.bin`
+- `out/core/Folio-Core-1.5.5-public-dev-X4C-daily.bin`
+- `out/core/Folio-Core-1.5.5-public-dev-X4C-paper.bin`
 
 ### Optional manual steps
 

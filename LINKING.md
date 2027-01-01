@@ -1,6 +1,6 @@
 # Connect a Classic to your library
 
-Folio Daily 1.5.4 development builds support reader sign-in with a matching hosted Relay. Paper stays offline. You can also use Daily without an account and read from the card.
+Folio Daily 1.5.5 development builds support reader sign-in with a matching hosted Relay. Paper stays offline. You can also use Daily without an account and read from the card.
 
 ## Link with a phone or computer
 
@@ -16,12 +16,27 @@ Only use a code from the Classic you have in hand. Treat the screen as private. 
 
 ## Save Wi-Fi on the Classic
 
-Daily 1.5.4 remembers up to six personal 2.4 GHz networks. A network already saved on the Classic stays available after upgrading. No account or phone is needed to add another.
+Daily 1.5.5 remembers up to six personal 2.4 GHz networks. A network already saved on the Classic stays available after upgrading. No account or phone is needed to add another.
 
 1. Open **Menu → Wi-Fi**. In the older Classic layout, open **About → Sync → Wi-Fi networks**.
-2. In **Nearby**, use the bottom arrows to highlight your router or hotspot. Choose **Enter password**. Use the side keys to move between rows, the bottom arrows to move across and Select to add each character. **Delete** removes a character. Back cancels.
-3. From the top row, press the upper side key to reach **Join and save**. Select it. Folio saves the password after joining Wi-Fi. This checks the connection to the router. You can check internet access separately with **Folio Relay → Check now** on a linked reader.
+2. In **Nearby**, pick your router or hotspot. For a saved network, **Use phone** and **Enter password** are also available from **Saved**.
+3. Pick **Use phone** or **Enter on Classic**. Folio tests the password before updating its saved networks. A successful test checks the router. To check internet access separately, use **Folio Relay → Check now** on a linked reader.
 4. Use either side key on the network list to switch to **Saved**. Select a network to try it first, change its password or forget it. To make room when all six slots are full, forget one. Forgetting the last network also removes any associated Daily Brief key. The Relay link and books stay in place.
+
+### Use phone
+
+On Folio for Android 1.5.5 or later, choose **Reader → Connect** or **Reconnect**. Compare the digits if prompted. The Wi-Fi form opens with your selected network. Type its password or choose a Wi-Fi QR image. Review the name and tap **Join on Classic**. A QR image contains a password. Keep it private and remove any temporary screenshot when finished.
+
+Only the selected name is sent to the foreground phone session. The Classic rejects a different name. Keep both devices nearby until the Classic confirms the save. If it fails or you cancel before the save, your previous settings stay in place. This flow keeps your Daily Brief settings and Relay link. If an older app or cached Bluetooth connection doesn't show the form, open **Reader → Wi-Fi & clock** and enter the same name manually.
+
+### Enter on Classic
+
+- The upper side key cycles through **Shift** for one letter, **Caps Lock** and **lowercase**. There is no double-tap timer.
+- The lower side key swaps letters and **123 + symbols**. It preserves the case setting.
+- Use the bottom arrows to choose a row and press Select. Choose the character and press Select again. Back leaves the row. From the row list, Back deletes one character or exits when empty.
+- Left from the first row goes straight to **Join**. The next two steps left reach **Cancel** and **Space**.
+
+### Saved networks
 
 Folio connects when a download, sign-in or sync needs Wi-Fi. It tries visible saved networks in the order shown, within a single time budget, then turns the radio off. It does not continuously scan in sleep. The list shows up to 24 nearby names. Choose **Scan again** after moving or turning on a hotspot. If your phone hotspot is also on at home and you want the router first, select the router and choose **Join and use first**.
 

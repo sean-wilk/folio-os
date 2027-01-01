@@ -1,6 +1,6 @@
 {
   "name": "folio-os",
-  "version": "1.5.4-public-dev",
+  "version": "1.5.5-public-dev",
   "license": "GPL-3.0-only",
   "type": "module",
   "private": true,
