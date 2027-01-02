@@ -137,6 +137,11 @@ class Daily {
     return settings && !parent && !settings->confirm && !display.visible && !sync.visible;
   }
   bool inWeather() const { return std::holds_alternative<Sky>(view); }
+  bool suspendGame() {
+    if (auto* play = std::get_if<PocketGames>(&view)) return play->suspend();
+    if (auto* shelf = std::get_if<Shelf>(&view)) return shelf->suspendGame();
+    return true;
+  }
   bool inGame() const { return std::holds_alternative<PocketGames>(view); }
   void game(int index, const char* back) {
     parent = back;
@@ -172,10 +177,7 @@ class Daily {
     const char* error = nullptr;
     auto* shelf = std::get_if<Shelf>(&view);
     if (auto* play = std::get_if<PocketGames>(&view)) {
-      if (!play->key(key))
-        view = "Could not save game.";
-      else if (!play->active())
-        view.emplace<Home>();
+      if (play->key(key) && !play->active()) view.emplace<Home>();
       return false;
     }
     if (auto* settings = std::get_if<About>(&view)) {

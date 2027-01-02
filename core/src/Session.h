@@ -26,6 +26,7 @@ class Session {
   fb::TtfFont serif;
   fb::FontChain body;
   bool hasSerif = false;
+  bool gameSaveFailed = false;
 
  public:
   bool addSerif(const uint8_t* ttf, uint32_t len) {
@@ -145,7 +146,7 @@ class Session {
 #if FOLIO_DAILY
   bool motionFrame(uint8_t* bytes, int index) {
     const auto& saved = daily.display.saved;
-    if (!mounted || library.error() || !saved.motion || saved.choice >= SleepArt::Minimal ||
+    if (gameSaveFailed || !mounted || library.error() || !saved.motion || saved.choice >= SleepArt::Minimal ||
         unsigned(index) > 1)
       return false;
     Canvas c(fonts, bytes);
@@ -156,6 +157,7 @@ class Session {
   void prepareSleep() {
 #if FOLIO_DAILY
     daily.sync.wifi.clearPassword();
+    gameSaveFailed = mounted && !daily.suspendGame();
     if (mounted) homes.saveHistory();
     if (library.current()) home.remember(library);
     home.inbox.remember();
@@ -165,6 +167,14 @@ class Session {
   void sleep(uint8_t* bytes) {
     Canvas c(fonts, bytes);
 #if FOLIO_DAILY
+    // Sleep must still work on a low battery. Keep a failed save visible on e-ink.
+    if (gameSaveFailed) {
+      drawMark(c, 192, 259, 4);
+      c.text(24, 436, 30, "Couldn’t save your game", 432, 1, true, true);
+      c.text(24, 500, 22, "Check the card before playing again.", 432, 2, false, true);
+      c.text(24, 636, 22, "Sleeping   /   Press power to wake", 432, 1, false, true);
+      return;
+    }
     if (mounted && !library.error() && daily.display.saved.choice != SleepArt::Minimal)
       return daily.display.finish(c);
 #endif

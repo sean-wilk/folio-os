@@ -500,8 +500,8 @@ struct SyncPanel {
           for (int x = 0; x < QrSize; x++)
             if (QrRows[y] & (1ULL << x))
               c.box(240 - size / 2 + x * scale, 371 - size / 2 + y * scale, scale, scale);
-        c.text(24, 547, 24, "Scan to open Folio on Android", 432, 1, true, true);
-        c.text(24, 590, 21, "Tap Connect, then choose Folio Classic.", 432, 1, false, true);
+        c.text(24, 547, 24, "Scan to get Folio for Android", 432, 1, true, true);
+        c.text(24, 590, 21, "Open Reader and choose your Classic.", 432, 1, false, true);
         c.text(24, 638, 19, message, 432, 2, false, true);
       } else if (connecting || failed) {
         c.text(24, 291, 25, failed ? "Android hasn’t verified this connection." : "Checking your phone…", 432,
