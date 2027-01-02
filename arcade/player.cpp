@@ -54,6 +54,35 @@ EXPORT(metric) int metric(int index) {
     default: return turns;
   }
 }
+// Read-only coordinates for a spoken alternative to the playfield. Keep
+// prediction in the same world that draws the sight and landing arrow.
+EXPORT(cue) int cue(int index) {
+  if (current == ColdOrbit) {
+    const auto& w = orbit.world;
+    if (!index) return w.angle * 15;
+    const Orbit::Rock* nearest = nullptr;
+    for (const auto& r : w.rocks) if (r.size &&
+        (!nearest || Orbit::range(w.ship, r.b) < Orbit::range(w.ship, nearest->b))) nearest = &r;
+    if (nearest) {
+      if (index == 1) return Orbit::delta(nearest->b.x - w.ship.x, Orbit::W * Orbit::Q) / Orbit::Q;
+      if (index == 2) return Orbit::delta(nearest->b.y - w.ship.y, Orbit::H * Orbit::Q) / Orbit::Q;
+      if (index == 3) return w.linedUp(*nearest);
+    }
+  } else if (current == Breakwater) {
+    const auto& w = wall.world;
+    if (index == 0) return w.paddle;
+    if (index == 1) return w.landing();
+    if (index == 2) return w.half();
+    if (index == 3) return w.y / Wall::Q;
+    if (index == 4) return w.vy > 0;
+  } else if (current == Starboard) {
+    const auto& w = table.world;
+    if (index == 0) return w.x / Table::Unit;
+    if (index == 1) return w.y / Table::Unit;
+    if (index == 2) return w.vy > 0;
+  }
+  return 0;
+}
 EXPORT(label) const char* label(int index) {
   switch(index) {
     case 0: return info.message;

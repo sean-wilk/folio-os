@@ -12,7 +12,7 @@ class PocketGames {
   folio::Record<State> record;
   ArcadeReader arcadeGame;
   int game = -1;
-  enum class Prompt { None, SaveFailed, Discard };
+  enum class Prompt { None, Guide, Restart, SaveFailed, Discard };
   Prompt prompt = Prompt::None;
   bool puzzleChanged = false;
   static constexpr int Stages = 6;
@@ -134,6 +134,26 @@ class PocketGames {
     return !record.failed();
   }
   bool key(Key k) {
+    // No input in the guide advances the board. Leaving via Back twice
+    // saves once. Failed saves have their own retry and discard flow.
+    if (game >= 2 && prompt == Prompt::None && k == Key::Back) {
+      prompt = Prompt::Guide;
+      return true;
+    }
+    if (prompt == Prompt::Restart) {
+      if (k == Key::Back) prompt = Prompt::Guide;
+      if (k == Key::Open) {
+        arcadeGame.restart();
+        prompt = Prompt::None;
+      }
+      return true;
+    }
+    if (prompt == Prompt::Guide) {
+      if (k == Key::Open) prompt = Prompt::None;
+      if (k == Key::Right) prompt = Prompt::Restart;
+      if (k != Key::Back) return true;
+      prompt = Prompt::None;
+    }
     if (prompt == Prompt::Discard) {
       if (k == Key::Back) prompt = Prompt::SaveFailed;
       if (k == Key::Open) game = -1;
@@ -190,6 +210,8 @@ class PocketGames {
     return true;
   }
   void paint(Canvas& c) const {
+    if (prompt == Prompt::Guide || prompt == Prompt::Restart)
+      return arcadeGame.guide(c, prompt == Prompt::Restart);
     if (prompt != Prompt::None) {
       pageTitle(c, name(game));
       if (prompt == Prompt::Discard) {

@@ -10,11 +10,11 @@ Build the preview with Node 22, Python 3 and Zig on your path.
 node arcade/build.mjs
 ```
 
-The tested Zig version is 0.12.0-dev.1286+cc394431a. Set `ZIG` to an absolute executable path to select a specific installation. Open **out/arcade/Folio Arcade.html** locally in a browser with WebAssembly enabled. It includes the simulation, controls and a source ZIP. You can take the single file offline. Your runs stay in memory until you close or reload the page.
+The tested Zig version is 0.12.0-dev.1286+cc394431a. Set `ZIG` to an absolute executable path to select a specific installation. Open **out/arcade/Folio Arcade.html** locally in a browser with WebAssembly enabled. It includes the simulation, controls and a source ZIP. You can take the single file offline. Switch games without losing your place. Closing or reloading clears the runs. Only each game’s best score stays in browser storage. If storage is unavailable the score lasts for this session.
 
 ## Controls
 
-The browser uses the arrow keys and Space. On Daily, open **Games** with the side buttons. Use the front arrows for left and right, the two side keys for up and down, and Select for the main action. Back saves the run and returns to the list. The built-in games use independent card records.
+The browser uses the arrow keys and Space. On Daily, open **Games** with the side buttons. Use the front arrows for left and right, the two side keys for up and down, and Select for the main action. Press Back to see the controls. Select resumes, Back again saves and exits, and Right offers a restart with confirmation. The built-in games use independent card records.
 
 | Game | Left and right | Up and down | Select or Space |
 | --- | --- | --- | --- |
@@ -24,9 +24,9 @@ The browser uses the arrow keys and Space. On Daily, open **Games** with the sid
 
 **Cold Orbit**. Try Fire, Coast, Coast. The first rock splits into two moving fragments. Thrusting four times from a fresh start catches a diamond. Spread fires three projectiles for each of four shots. Pulse gives six heavy shots. Aim and coast freely between shots. Your ship keeps its momentum and wraps around the edge of the screen.
 
-**Breakwater**. Clear six walls. The part of the paddle that hits the ball changes the angle of the return. Follow the landing arrow, catch striped pickups to widen the paddle and strike solid bricks twice.
+**Breakwater**. Clear six walls. The part of the paddle that hits the ball changes the angle of the return. Long flights advance faster between decisions. Follow the landing arrow, catch striped pickups to widen the paddle and strike solid bricks twice.
 
-**Starboard**. Launch and follow the trail down to a flipper. Press the matching arrow just before contact. Light all four bumpers to score a 500 point bonus. Each ball gives you two nudges.
+**Starboard**. Launch and follow the trail down to a flipper. When a flipper darkens, press the matching arrow. Coast to roll a held ball towards the tip. Light all four bumpers to score a 500 point bonus. Each ball starts with two nudges. Completing a set can refill one.
 
 ## Develop a game
 

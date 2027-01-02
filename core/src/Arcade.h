@@ -21,6 +21,11 @@ inline const char* primary(int id, const Hud& h) {
 
 // Slots retain independent worlds. A new seed is used only on a fresh run.
 // Shape and rules are firmware code. Card data contains no instructions.
+inline bool accepts(const Table& world, Action input) {
+  return !world.ready || (input != Action::Up && input != Action::Down);
+}
+template<class World> bool accepts(const World&, Action) { return true; }
+
 template<class World> struct Round {
   unsigned seed = 0, turns = 0;
   World world{};
@@ -36,13 +41,16 @@ template<class World> struct Round {
     return h;
   }
   bool valid() const { return seed && world.valid(); }
-  void act(Action input) {
+  bool act(Action input) {
     if (status().over) {
-      if (input == Action::Fire) reset(seed * 1664525u + 1013904223u);
-      return;
+      if (input != Action::Fire) return false;
+      reset(seed * 1664525u + 1013904223u);
+      return true;
     }
+    if (!accepts(world, input)) return false;
     world.step(input);
     ++turns;
+    return true;
   }
 };
 }  // namespace arcade

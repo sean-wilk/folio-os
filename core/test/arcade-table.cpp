@@ -75,6 +75,7 @@ static void flippers() {
       incoming.x = 390 * Table::Unit - incoming.x;
       incoming.vx = -incoming.vx;
     }
+    assert(incoming.opportunity() == side);
     auto correct = incoming, other = incoming, down = incoming, both = incoming;
     step(correct, side ? Action::Right : Action::Left);
     step(other, side ? Action::Left : Action::Right);
@@ -115,7 +116,7 @@ static void nudgeAndRecover() {
   auto unchanged = t;
   step(t, Action::Fire);
   coast(unchanged, 1);
-  assert(t.vx == unchanged.vx && t.vy == unchanged.vy && !t.nudges);
+  assert(!std::memcmp(&t, &unchanged, sizeof(t)) && !t.nudges);
   // A motionless ball on the angled gate must fall back into play,
   // even with no nudges left.
   t.x = 408 * Table::Unit;
@@ -131,6 +132,55 @@ static void nudgeAndRecover() {
   int oldLives = t.balls;
   coast(t, 1);
   assert(t.ready && t.balls == oldLives - 1 && t.nudges == 2);
+}
+
+static void holdsAndRolls() {
+  // A slow ball used to stay on a lowered flipper indefinitely. Both
+  // positions were reproduced from real balls with no nudges remaining.
+  const Table::Point stuck[] = {{4410, 13987}, {3000, 13377}};
+  for (auto p : stuck) {
+    auto t = fresh();
+    t.ready = t.inLane = t.nudges = 0;
+    t.x = p.x;
+    t.y = p.y;
+    t.vx = p.x == 4410 ? -1 : 0;
+    t.vy = t.vx ? 1 : 2;
+    coast(t, 60);
+    assert(t.ready && t.balls == 2);
+  }
+  // A raised bat can still hold intentionally. Release to roll, then hit.
+  auto t = fresh();
+  step(t, Action::Fire);
+  for (int i = 0; i < 100; ++i) step(t, Action::Up);
+  Hud h;
+  t.hud(h);
+  assert(std::strstr(h.message, "Held") && t.opportunity() < 0);
+  for (int i = 0; i < 12 && t.opportunity() < 0; ++i) coast(t, 1);
+  assert(t.opportunity() >= 0);
+  step(t, t.opportunity() ? Action::Right : Action::Left);
+  assert(t.vy <= -3 * Table::Unit && t.event == Table::Strike);
+}
+
+static void guidedPlay() {
+  for (int power = 1; power <= 3; ++power) {
+    auto t = fresh();
+    if (power != 2) step(t, power == 1 ? Action::Left : Action::Right);
+    step(t, Action::Fire);
+    int strikes = 0;
+    for (int i = 0; i < 120 && t.stage == 1; ++i) {
+      const int hand = t.opportunity();
+      if (hand < 0) coast(t, 1);
+      else {
+        Hud h;
+        t.hud(h);
+        assert(std::strstr(h.message, hand ? "right" : "left"));
+        step(t, hand ? Action::Right : Action::Left);
+        assert(t.event == Table::Strike && t.vy <= -3 * Table::Unit);
+        ++strikes;
+      }
+    }
+    assert(strikes && t.stage == 2 && t.balls == 3);
+  }
 }
 
 static void rasterAndResume() {
@@ -172,6 +222,8 @@ int main() {
   flippers();
   lightAllFour();
   nudgeAndRecover();
+  holdsAndRolls();
+  guidedPlay();
   rasterAndResume();
   auto t = fresh();
   int drains = 0, cycles = 0;

@@ -46,13 +46,59 @@ class ArcadeReader {
     dirty = false;
     return true;
   }
+  void restart() {
+    std::visit([](auto& s) { s.round.reset(1); }, slot);
+    dirty = true;
+  }
+  void guide(Canvas& c, bool confirm) const {
+    const int id = int(slot.index());
+    pageTitle(c, arcade::controls[id].name);
+    if (confirm) {
+      c.text(24, 223, 30, "Start a new run?", 432, 1, true);
+      c.text(24, 282, 24, "You’ll lose this run. Your other games will stay as they are.", 432, 4);
+      c.hints("Start", "Cancel", nullptr, nullptr);
+      return;
+    }
+    struct Tip { const char *goal, *arrows, *sides, *select, *tip; };
+    static constexpr Tip tips[] = {
+      {"Break every rock in the wave.", "Turn the ship left or right",
+       "Thrust with Up, coast with Down", "Fire in the direction you face",
+       "Keep your momentum as you turn. Fly over a diamond for four spread shots or six heavy shots."},
+      {"Clear all six walls.", "Slide the paddle",
+       "Fine left with Up, right with Down", "Serve the ball or let it travel",
+       "Aim with the edges of your paddle. Catch a striped block to widen it for four returns."},
+      {"Light four bumpers for 500 points.", "Set power, then flip left or right",
+       "Flip both with Up, coast with Down", "Launch or nudge the ball",
+       "When a flipper darkens, press that arrow to strike. Coast to roll the ball towards the tip."}
+    };
+    const auto& t = tips[id];
+    auto hud = std::visit([](const auto& s) { return s.round.status(); }, slot);
+    char summary[80];
+    snprintf(summary, sizeof(summary), "%d pts    /    %s %d    /    %d %s", hud.score,
+             id == 0 ? "Wave" : id == 1 ? "Wall" : "Set", hud.stage, hud.lives,
+             hud.lives == 1 ? "life" : "lives");
+    c.text(24, 180, 22, summary, 432, 1, true);
+    c.text(24, 231, 23, t.goal, 432, 2);
+    auto row = [&](int y, const char* name, const char* meaning) {
+      c.box(24, y - 26, 432, 1);
+      c.text(24, y + 9, 20, name, 116, 1, true);
+      c.text(144, y + 9, 21, meaning, 310, 2);
+    };
+    row(325, "Arrows", t.arrows);
+    row(415, "Side keys", t.sides);
+    row(505, "Select", t.select);
+    c.box(24, 571, 432, 1);
+    c.text(24, 610, 21, t.tip, 432, 5);
+    c.hints("Resume", "Save+exit", nullptr, "New run");
+  }
   void key(Key k) {
     using A = arcade::Action;
     if (k == Key::Back || k == Key::Power) return;
     auto a = k == Key::Up ? A::Up : k == Key::Down ? A::Down :
              k == Key::Left ? A::Left : k == Key::Right ? A::Right : A::Fire;
-    std::visit([&](auto& s) { s.round.act(a); }, slot);
-    dirty = true;
+    std::visit([&](auto& s) {
+      if (s.round.act(a)) dirty = true;
+    }, slot);
   }
   void paint(Canvas& c) const {
     int id = static_cast<int>(slot.index());
@@ -76,12 +122,14 @@ class ArcadeReader {
     int size = 21;
     while (size > 16 && *Canvas::fit(c.fonts, h.message, size, 432, 0, false).next) --size;
     c.text(24, 681, size, h.message, 432, 1, false, true);
-    if (!h.over) {
+    const bool power = id == arcade::Starboard && !strcmp(arcade::primary(id,h), "Launch");
+    if (power) {
+      c.text(24, 722, 19, "Arrows set the launch power", 432, 1, true, true);
+    } else if (!h.over) {
       snprintf(line, sizeof(line), "Side up   %s     /     Down   %s", ui.up, ui.down);
       c.text(24, 722, 19, line, 432, 1, true, true);
     } else c.text(24, 722, 19, "Select starts a new run", 432, 1, true, true);
-    const bool power = id == arcade::Starboard && !strcmp(arcade::primary(id,h), "Launch");
-    c.hints(arcade::primary(id,h), "Save", h.over ? nullptr : power ? "Less" : ui.left,
+    c.hints(arcade::primary(id,h), "Menu", h.over ? nullptr : power ? "Less" : ui.left,
             h.over ? nullptr : power ? "More" : ui.right);
   }
 };

@@ -2,7 +2,7 @@ import QRCode from 'qrcode'
 import { writeFileSync } from 'node:fs'
 
 // This is deliberately public. Never put the Bluetooth code or a reader key here.
-const address = 'https://folio-relay-production-a67bb8aa.up.railway.app/'
+const address = 'https://getfolio.org/#android'
 const { modules } = QRCode.create(address, { errorCorrectionLevel: 'Q' })
 const rows = []
 for (let y = 0; y < modules.size; y++) {

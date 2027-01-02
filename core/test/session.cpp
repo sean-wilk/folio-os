@@ -1237,6 +1237,15 @@ static void homesTest(const std::vector<uint8_t>& font, const std::vector<uint8_
     sequence({K::Open, K::Right, K::Up, K::Left, K::Down});
     auto moved = frame(i == 2 ? "orbit" : i == 3 ? "wall" : "table");
     assert(initial != moved);
+    press(K::Back);
+    const auto guide = frame(i == 2 ? "orbit-help" : i == 3 ? "wall-help" : "table-help");
+    assert(guide != moved && session.daily.inGame());
+    press(K::Right);
+    assert(frame("game-restart") != guide);
+    press(K::Back);
+    assert(frame() == guide);
+    press(K::Open);
+    assert(frame() == moved);
     if (i == 2) {
       session.prepareSleep();
       assert(fs::exists(Storage.mount + "/Folio/core/arc-orbit.1"));
@@ -1245,19 +1254,19 @@ static void homesTest(const std::vector<uint8_t>& font, const std::vector<uint8_
     }
     if (i == 3) {
       // A temporary write failure must leave the board intact until Retry succeeds.
-      withoutCard([] { press(K::Back); });
+      withoutCard([&] { sequence({K::Back, K::Back}); });
       assert(session.daily.inGame() && !session.canReceive());
       auto failed = frame("game-save-failed");
       assert(failed != moved);
       press(K::Back);
       assert(frame() == moved);
-      withoutCard([] { press(K::Back); });
+      withoutCard([&] { sequence({K::Back, K::Back}); });
       press(K::Right);
       assert(frame("game-discard") != failed);
       press(K::Back);
       assert(frame() == failed);
       press(K::Open);
-    } else press(K::Back);
+    } else sequence({K::Back, K::Back});
     assert(session.canReceive());
     press(K::Open);
     assert(moved == frame()); // Includes trails and remaining ammunition.
@@ -1272,7 +1281,7 @@ static void homesTest(const std::vector<uint8_t>& font, const std::vector<uint8_
       assert(session.motionFrame(pixels.data(), 0));
       const auto warning = frame("game-save-sleep", true);
       assert(!session.motionFrame(pixels.data(), 0));
-      sequence({K::Back, K::Open});  // Retry fails again.
+      sequence({K::Back, K::Back, K::Open});  // Retry fails again.
       assert(session.daily.inGame());
       sequence({K::Right, K::Open});  // Explicitly leave unsaved.
       assert(session.canReceive());
@@ -1285,7 +1294,11 @@ static void homesTest(const std::vector<uint8_t>& font, const std::vector<uint8_
       press(K::Open);
       assert(frame() == moved);
     }
-    press(K::Back);
+    if (i == 4) {
+      sequence({K::Back, K::Right, K::Open});
+      assert(frame() == initial);
+    }
+    sequence({K::Back, K::Back});
     for (int j=0; j<i; ++j) press(K::Left);
   }
   // The Classic layout opens pinned games through Shelf instead of Daily.
@@ -1293,6 +1306,7 @@ static void homesTest(const std::vector<uint8_t>& font, const std::vector<uint8_
     Shelf shelf;
     assert(!shelf.open(nullptr, id) && shelf.inApp());
     assert(!shelf.key(K::Right));
+    if (!strcmp(id, "#orbit")) assert(!shelf.key(K::Back) && shelf.inApp());
     withoutCard([&] { assert(!shelf.key(K::Back) && shelf.inApp()); });
     assert(!shelf.key(K::Open) && !shelf.inApp());
   }

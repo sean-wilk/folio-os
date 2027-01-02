@@ -2,8 +2,8 @@
 #include "ArcadeBase.h"
 
 namespace arcade {
-// Breakwater. Units of flight are quarter pixels. Inputs move the board and
-// then release only 28 ticks of simulation, so there's time to plan each shot.
+// Breakwater. Units of flight are quarter pixels. Each press moves the
+// paddle once. Empty stretches of flight run faster than the approach.
 struct Wall {
   static constexpr int Q = 4, Ticks = 28, Columns = 7, Rows = 5, Tiles = Columns * Rows;
   static constexpr int Stages = 6, Radius = 7, Deck = 461, Catch = (Deck - Radius) * Q;
@@ -197,8 +197,7 @@ struct Wall {
     } else y = v;
   }
 
-  void step(Action action) {
-    if (phase == Clear || phase == Sunk) return;
+  int prepare(Action action) {
     int delta = action == Action::Left ? -60 : action == Action::Right ? 60 :
                 action == Action::Up ? -30 : action == Action::Down ? 30 : 0;
     const int old = paddle;
@@ -208,31 +207,87 @@ struct Wall {
       x = paddle * Q;
       angle(delta < 0 ? (delta == -60 ? -9 : -4) : (delta == 60 ? 9 : 4));
       event = Aim;
-      return;
+      return 0;
     }
     event = Glide;
     phase = Flight;
     dots = 0;
     flash = -1;
     fall();
-    for (int t = 0; t < Ticks && phase == Flight; ++t) {
-      if (t % 4 == 0) {
+    return travel;
+  }
+
+  void step(Action action) {
+    if (phase == Clear || phase == Sunk) return;
+    const int travel = prepare(action);
+    if (phase == Serve) return;
+    // Compress long flights but stop for a tile or ceiling hit. Take normal
+    // steps near the paddle and whenever a capsule needs catching.
+    const int stride = capsuleY ? 1 : vy < 0 ? 4 : Catch - y >= 4 * Ticks * vy ? 2 : 1;
+    const int before = vy;
+    for (int t = 0; t < Ticks * stride && phase == Flight; ++t) {
+      if (t % (4 * stride) == 0) {
         trailX[dots] = x / Q;
         trailY[dots++] = y / Q;
       }
       tick(travel);
+      if (stride > 1 && (before != vy || flash >= 0)) break;
     }
   }
 
   // Only predict when there is no possible tile between ball and deck.
   // The little chevron is the actual landing column, including rail bounces.
   int landing() const {
-    if (phase != Flight || vy <= 0 || y <= (top(Tiles - 1) + 27 + Radius) * Q) return -1;
-    int turns = (Catch - y + vy - 1) / vy;
-    int u = x + turns * vx;
-    if (u < West) u = 2 * West - u;
-    if (u > East) u = 2 * East - u;
+    if (phase != Flight || vy <= 0) return -1;
+    int u = x, v = y, dx = vx;
+    while (v < Catch) {
+      u += dx;
+      if (u < West || u > East) {
+        u = 2 * (u < West ? West : East) - u;
+        dx = -dx;
+      }
+      if (contact(u, v) >= 0 || contact(u, v + vy) >= 0) return -1;
+      v += vy;
+    }
     return u / Q;
+  }
+
+  bool returning() const {
+    return phase == Flight && vy > 0 && Catch - y <= Ticks * vy;
+  }
+
+  // Trace a real return, including paddle movement, spin and rail rebounds.
+  // A copy keeps the preview independent of scoring, drops and the save.
+  bool preview(Action action, Ink* ink = nullptr) const {
+    if (phase != Serve && !returning()) return false;
+    Wall shot = *this;
+    const int travel = shot.prepare(action);
+    while (shot.phase == Flight && shot.vy > 0) shot.tick(travel);
+    if (shot.phase != Flight) return false;
+    for (int t = 1; shot.y + shot.vy < Catch; ++t) {
+      shot.tick(0);
+      if (shot.phase != Flight || shot.flash >= 0) return true;
+      if (ink && t % 5 == 0) ink->disc(shot.x / Q, shot.y / Q, 1);
+      if (shot.vy > 0 && (phase == Serve || remaining > 1)) break;
+    }
+    return false;
+  }
+
+  // Offer a bank shot for the last brick if a single press can line it
+  // up now. Direction labels match the buttons, even for a mirrored wall.
+  struct Hint { Action action; const char* message; };
+  Hint guide() const {
+    if (remaining == 1 && returning()) {
+      static constexpr Hint keys[] = {
+        {Action::Fire, "Coast to hit the last brick."},
+        {Action::Up, "Fine left to hit the last brick."},
+        {Action::Down, "Fine right to hit the last brick."},
+        {Action::Left, "Move left to hit the last brick."},
+        {Action::Right, "Move right to hit the last brick."}
+      };
+      for (auto key : keys) if (preview(key.action)) return key;
+    }
+    return {Action::Fire, nullptr};
   }
 
   void hud(Hud& h) const {
@@ -248,9 +303,13 @@ struct Wall {
     else if (event == Miss) h.message = "Miss! Aim and serve again.";
     else if (event == Next) h.message = "New wall. Aim, then serve.";
     else if (phase == Serve) h.message = "Aim, then press Serve.";
-    else if (event == Wide) h.message = "Wide paddle for four returns!";
+    else if (remaining == 1 && returning()) {
+      const auto hint = guide();
+      h.message = hint.message ? hint.message : "Use the paddle edge to bank.";
+    } else if (event == Wide) h.message = "Wide paddle for four returns!";
     else if (capsuleY) h.message = "Catch the stripes to grow.";
     else if (event == Chip) h.message = "Armour cracked! Hit it again.";
+    else if (returning() && magnitude(landing() - paddle) <= half()) h.message = "Dots show the return on Coast.";
     else if (landing() >= 0) h.message = "Catch under the arrow.";
     else if (event == Last) h.message = "Last brick. Use an edge shot.";
     else if (event == Break) h.message = "Glass broken. Keep it going!";
@@ -354,20 +413,7 @@ inline void Wall::draw(Ink& c) const {
     return;
   }
 
-  if (phase == Serve) {
-    // Trace the exact launch up to first contact or the ceiling.
-    int u = x, v = y, dx = vx;
-    for (int t = 1; t <= 224; ++t) {
-      u += dx;
-      v += vy;
-      if (u < West || u > East) {
-        u = 2 * (u < West ? West : East) - u;
-        dx = -dx;
-      }
-      if (v <= North || contact(u, v) >= 0 || contact(u, v - vy) >= 0) break;
-      if (t % 5 == 0) c.disc(u / Q, v / Q, 1);
-    }
-  }
+  if (phase == Serve || returning()) preview(guide().action, &c);
   for (int i = 0; i < dots; ++i) {
     int r = 1 + i / 2;
     c.ring(trailX[i], trailY[i], r, i < 4 ? 1 : 2);

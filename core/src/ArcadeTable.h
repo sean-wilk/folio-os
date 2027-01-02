@@ -123,8 +123,12 @@ struct Table {
     if (pressed && pos < Raised) ++pos;
     if (!pressed && pos) --pos;
     auto now = bat(hand, pos);
-    if (contact(now, 7, {now.b.x - before.b.x, now.b.y - before.b.y}, 0, pressed ? 12 : 5) &&
-        now.b.y < before.b.y && event != Cycle) event = Strike;
+    if (!contact(now, 7, {now.b.x - before.b.x, now.b.y - before.b.y}, 0, pressed ? 12 : 5)) return;
+    if (now.b.y < before.b.y && event != Cycle) event = Strike;
+    // At crawling speeds the normal impulse can round away the entire
+    // downhill component of gravity. Roll to the tip of a resting flipper.
+    if (!pos && y < now.b.y * Unit && squared(vx) + squared(vy) < squared(12))
+      vx = hand ? -12 : 12;
   }
   void target(int bit) {
     score += (lit & bit) ? 25 : 100;
@@ -184,21 +188,34 @@ struct Table {
       ready = false;
       vy = -(171 + 23 * power);
       event = Launch;
-    } else if (action == Action::Fire) {
-      if (nudges && !inLane) {
-        --nudges;
-        vy -= 82;
-        vx += x < 195 * Unit ? 77 : -77;
-        event = Nudge;
-      } else if (!nudges) event = Empty;
+    } else if (action == Action::Fire && nudges && !inLane) {
+      --nudges;
+      vy -= 82;
+      vx += x < 195 * Unit ? 77 : -77;
+      event = Nudge;
     }
     // Slow the approach to the flippers so a fast falling ball offers a
     // decision before the drain. No movement occurs between presses.
-    int turns = y >= 340 * Unit && vy > 0 ? 9 : 18;
-    for (int i = 0; i < turns && !ready; ++i) {
+    const bool approach = y >= 340 * Unit && vy >= 0;
+    const bool drift = y < 340 * Unit && !inLane && (!nudges || squared(vx) + squared(vy) < squared(2 * Unit));
+    const int ticks = approach ? 9 : drift ? 32 : 18;
+    for (int i = 0; i < ticks && !ready; ++i) {
       tick(action);
-      if (turns == 18 && y >= 340 * Unit && vy > 0) break;
+      if (!approach && y >= 340 * Unit && vy > 0) break;
+      if (drift && (event == Hit || event == Cycle)) break;
     }
+  }
+
+  // Light the bat only when pressing now would genuinely launch the ball.
+  // Check on a copy so a redraw cannot move a flipper or spend a nudge.
+  int opportunity() const {
+    // Allow a fast ball to reach the raised tip before suggesting a stroke.
+    // A premature flip can send it sideways into the guide.
+    if (ready || inLane || y < (bat(0, Raised).b.y - Radius / 2) * Unit || vy < 0) return -1;
+    const int hand = x < 195 * Unit ? 0 : 1;
+    Table probe = *this;
+    probe.step(hand ? Action::Right : Action::Left);
+    return probe.event == Strike && probe.vy <= -3 * Unit ? hand : -1;
   }
 
   void hud(Hud& h) const {
@@ -212,14 +229,18 @@ struct Table {
     if (!balls) h.message = "Game over. Press Replay.";
     else if (ready) h.message = event == Drain ? "Drained. Press Launch to retry." : "Set power, then press Launch.";
     else if (event == Cycle) h.message = "All four lit! 500 bonus.";
+    else if (const int hand = opportunity(); hand >= 0)
+      h.message = hand ? "Flip right for a strong shot." : "Flip left for a strong shot.";
     else if (event == Hit) h.message = "Bumper! Light all four for 500.";
     else if (event == Strike) h.message = "Flipper shot!";
     else if (event == Nudge) h.message = "Nudged toward the centre.";
     else if (event == Empty) h.message = "No nudges left on this ball.";
     else if (inLane) h.message = "Launching. Down to coast.";
-    else if (y > 394 * Unit && (left || right) && squared(vx) + squared(vy) < squared(Unit))
-      h.message = "Held. Coast then flip to shoot.";
-    else h.message = "Flip L/R or both with Up.";
+    else if (y > 394 * Unit && y < 465 * Unit && (x < 175 * Unit || x > 215 * Unit) &&
+             squared(vx) + squared(vy) < squared(Unit))
+      h.message = (x < 195 * Unit ? left : right) ?
+        "Held. Coast to roll to the tip." : "Coast toward the tip for power.";
+    else h.message = "Down to coast. Up flips both.";
   }
 
   static void star(Ink& ink, int px, int py, int size, bool black = true) {
@@ -294,6 +315,7 @@ struct Table {
       auto a = arch[i - 1], b = arch[i];
       ink.line(a.x, a.y, b.x, b.y, 7);
     }
+    const int active = opportunity();
     for (int hand = 0; hand < 2; ++hand) {
       for (unsigned i = 1; i < sizeof(chute) / sizeof(chute[0]); ++i) {
         auto a = side(chute[i - 1], hand), b = side(chute[i], hand);
@@ -308,9 +330,10 @@ struct Table {
       }
       const auto paddle = bat(hand, hand ? right : left);
       rubber(ink, paddle, 7);
+      if (active == hand) ink.line(paddle.a.x, paddle.a.y, paddle.b.x, paddle.b.y, 9);
       ink.disc(paddle.a.x, paddle.a.y, 9);
       ink.disc(paddle.a.x, paddle.a.y, 4, false);
-      ink.disc(paddle.b.x, paddle.b.y, 3);
+      ink.disc(paddle.b.x, paddle.b.y, 3, active != hand);
     }
     ink.line(182, 483, 195, 495, 3);
     ink.line(195, 495, 208, 483, 3);

@@ -144,21 +144,29 @@ struct Orbit {
     lives = 3;
     wave();
   }
+  Body projectile(int dir) const {
+    Body b = offset(ship,ray(dir,15));
+    const Pair velocity = ray(dir,weapon==Pulse ? 53 : 42);
+    b.vx += velocity.x;
+    b.vy += velocity.y;
+    return b;
+  }
   void fire() {
     const int n = weapon==Fan ? 1 : 0;
     for (int k=-n; k<=n; ++k) {
       const int dir = angle+24+k;
       for (auto& s : shots) if (!s.ttl) {
-        s.b = offset(ship,ray(dir,15));
-        const Pair velocity = ray(dir,weapon==Pulse ? 53 : 42);
-        s.b.vx += velocity.x;
-        s.b.vy += velocity.y;
+        s.b = projectile(dir);
         s.ttl = Life;
         s.wide = weapon==Pulse;
         break;
       }
     }
     if (ammo && !--ammo) weapon=0;
+  }
+  static void spin(Rock& r, unsigned turn) {
+    if (turn%r.size==0)
+      r.angle=static_cast<unsigned char>(wrap(r.angle+(r.shape&1 ? 1 : -1),24));
   }
   void destroy(Rock& target, const Body& shot) {
     const int old = target.size;
@@ -217,8 +225,7 @@ struct Orbit {
     for (int i=4; i>0; --i) trail[i]=trail[i-1];
     trail[0]={ship.x,ship.y,1};
     for (auto& f : debris) if (f.ttl) --f.ttl;
-    for (auto& r : rocks) if (r.size && turns%r.size==0)
-      r.angle=static_cast<unsigned char>(wrap(r.angle+(r.shape&1 ? 1 : -1),24));
+    for (auto& r : rocks) if (r.size) spin(r,turns);
     for (int frame=0; frame<Q; ++frame) {
       move(ship);
       for (auto& r : rocks) if (r.size) move(r.b);
@@ -272,19 +279,63 @@ struct Orbit {
     for (const auto& f : trail) if (f.ttl>1 || (f.ttl && !sane({f.x,f.y,0,0},0))) return false;
     return mass>0 && mass<=16;
   }
+  // A single small shard can slip between two headings. Bracket it only
+  // when a shot fired now would actually meet it, including across a seam.
+  const Rock* lastShard() const {
+    const Rock* last=nullptr;
+    for (const auto& r : rocks) if (r.size) {
+      if (last || r.size>1) return nullptr;
+      last=&r;
+    }
+    return last;
+  }
+  bool linedUp(const Rock& target) const {
+    const int n=weapon==Fan ? 1 : 0;
+    for (int k=-n; k<=n; ++k) {
+      Rock rock=target;
+      Body shot=projectile(angle+24+k);
+      for (int t=1; t<=Life; ++t) {
+        spin(rock,turns+t);
+        for (int frame=0; frame<Q; ++frame) {
+          move(rock.b);
+          move(shot);
+          if (touches(rock,shot,weapon==Pulse ? 7 : 2)) return true;
+        }
+      }
+    }
+    return false;
+  }
+  bool closePass() const {
+    if (shield) return false;
+    for (const auto& r : rocks) if (r.size) {
+      const int near=(radius(r)+15)*Q;
+      for (int t=1; t<=2; ++t) {
+        const Body relative=offset(r.b,{(r.b.vx-ship.vx)*t,(r.b.vy-ship.vy)*t});
+        if (range(ship,relative) < near*near) return true;
+      }
+    }
+    return false;
+  }
   void hud(Hud& h) const {
     h.score=points; h.stage=stage; h.lives=lives; h.over=!lives;
     h.extra=weapon==Fan ? "Spread" : weapon==Pulse ? "Pulse" : "Rocks";
     h.count=ammo;
     if (!weapon) for (const auto& r : rocks) if (r.size) ++h.count;
+    const Rock* last=lastShard();
     h.message=!lives ? "Ship lost. Press Replay." :
       notice==Crash ? "Hull lost. Shield up." :
       notice==NewFan ? "Spread ready. Four triple shots." :
       notice==NewPulse ? "Pulse ready. Six heavy shots." :
+      closePass() ? "Close pass! Watch your drift." :
+      last && linedUp(*last) ? "Last shard lined up. Fire!" :
       notice==Split ? "Rock split. Watch the shards." :
       notice==Dust ? "Shard cleared." :
       notice==Wave && stage>1 ? "Belt clear. New wave." :
+      shield==1 ? "One turn of shield left." :
       shield ? "Shield active. Keep moving." :
+      ammo==1 ? (weapon==Fan ? "One spread shot left." : "One pulse shot left.") :
+      last ? "Lead the shard. Watch its trail." :
+      ammo ? "Only firing spends a shot." :
       "Break rocks. Catch diamonds.";
   }
 
@@ -302,6 +353,18 @@ struct Orbit {
     Pair edge[8];
     for (int i=0; i<8; ++i) edge[i]=vertex(r,i);
     const int rad=radius(r);
+    // Two short streaks trail the rock. Their length reflects speed.
+    const int vx=r.b.vx*Q, vy=r.b.vy*Q;
+    if (vx || vy) {
+      int speed=1;
+      while (speed*speed < norm(vx,vy)) ++speed;
+      for (int side=-1; side<=1; side+=2) {
+        const int d=rad+4, off=side*rad/3;
+        const int u=x+(-vx*d+vy*off)/speed, v=y+(-vy*d-vx*off)/speed;
+        const int length=side<0 ? speed/Q+8 : speed/(2*Q)+5;
+        g.line(u,v,u-vx*length/speed,v-vy*length/speed,2);
+      }
+    }
     for (int j=-rad-3; j<=rad+3; ++j) {
       int left=50, right=-50;
       for (int i=0; i<8; ++i) {
@@ -338,6 +401,14 @@ struct Orbit {
       const Pair p=ray(angle,24+8*i);
       g.disc(x+p.x,y+p.y,2-i);
     }
+    if (weapon==Fan) for (int side=-1; side<=1; side+=2) {
+      const Pair p=ray(angle+24+side,28);
+      g.disc(x+p.x,y+p.y,2);
+    }
+    if (weapon==Pulse) {
+      const Pair p=ray(angle,32);
+      g.ring(x+p.x,y+p.y,4,2);
+    }
     if (thrust) {
       const Pair end=ray(angle+12,21);
       g.line(x+tail.x,y+tail.y,x+end.x,y+end.y,3);
@@ -354,7 +425,15 @@ struct Orbit {
     for (int i=0; i<5; ++i) if (trail[i].ttl)
       copies(trail[i].x/Q,trail[i].y/Q,4,[&](int x,int y){ g.disc(x,y,i<2 ? 2 : 1); });
     for (const auto& r : rocks) if (r.size)
-      copies(r.b.x/Q,r.b.y/Q,36,[&](int x,int y){ asteroid(g,r,x,y); });
+      copies(r.b.x/Q,r.b.y/Q,64,[&](int x,int y){ asteroid(g,r,x,y); });
+    const Rock* last=lastShard();
+    if (lives && last && linedUp(*last))
+      copies(last->b.x/Q,last->b.y/Q,22,[&](int x,int y){
+        for (int a=-1; a<=1; a+=2) for (int b=-1; b<=1; b+=2) {
+          g.line(x+18*a,y+18*b,x+10*a,y+18*b,2);
+          g.line(x+18*a,y+18*b,x+18*a,y+10*b,2);
+        }
+      });
     for (const auto& f : debris) if (f.ttl)
       copies(f.x/Q,f.y/Q,30,[&](int x,int y){
         for (int i=0; i<24; i+=3) {
@@ -379,7 +458,7 @@ struct Orbit {
         g.disc(x,y,s.wide ? 7 : 3);
         if (s.wide) g.disc(x,y,3,false);
       });
-    if (lives) copies(ship.x/Q,ship.y/Q,36,[&](int x,int y){ pilot(g,x,y); });
+    if (lives) copies(ship.x/Q,ship.y/Q,38,[&](int x,int y){ pilot(g,x,y); });
   }
 };
 static_assert(sizeof(Orbit)<=1000, "Orbit save must fit the Classic arcade budget.");

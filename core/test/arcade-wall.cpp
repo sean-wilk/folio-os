@@ -34,12 +34,22 @@ static void launch() {
   assert(w.paddle == 156 && w.x == 156 * Q && w.vx == -9);
   w.step(A::Down);
   assert(w.paddle == 186 && w.vx == 4 && w.y == Wall::Catch && w.phase == Wall::Serve);
-  int vx = w.vx, vy = w.vy;
+  // The compressed climb must end at the same first impact as single ticks.
+  auto expected = w;
+  expected.phase = Wall::Flight;
+  int ticks = 0;
+  while (expected.flash < 0 && ticks < 4 * Wall::Ticks) {
+    expected.tick(0);
+    ++ticks;
+  }
   w.step(A::Fire);
   w.hud(h);
-  assert(w.y == Wall::Catch + Wall::Ticks * vy && w.x == 186 * Q + Wall::Ticks * vx);
+  assert(ticks > Wall::Ticks && w.flash >= 0 && w.flash == expected.flash);
+  assert(w.y == expected.y && w.x == expected.x && w.vy == expected.vy && w.vx == expected.vx);
   assert(w.phase == Wall::Flight && w.dots && !std::strcmp(h.primary, "Coast"));
-  assert(initial == w.remaining && w.valid() && image(w) != before);
+  assert(initial == w.remaining + 1 && w.valid() && image(w) != before);
+  w.angle(4);
+  int vx = w.vx, vy = w.vy;
   w.x = Wall::East - 2;
   w.tick(0);
   assert(w.vx == -vx && w.x == Wall::East - 2);
@@ -102,13 +112,13 @@ static void physics() {
   assert(!w.wide && w.half() == 56 && w.valid());
 }
 
-// This controller only uses the visible ball and landing arrow. It plays all
-// six walls through the real input path, including pickup catches and losses.
+// This controller only uses the visible ball, landing arrow and final bank
+// hint. A stationary paddle test below deliberately loses each ball.
 static void cruise(unsigned seed) {
   Wall w{};
   w.start(seed);
-  int walls = 0, chips = 0, caught = 0, losses = 0, presses = 0;
-  while (presses < 1800) {
+  int walls = 0, chips = 0, caught = 0, hints = 0, presses = 0;
+  while (presses < 750) {
     Hud h;
     w.hud(h);
     assert(w.valid() && std::strlen(h.message) <= 34 && std::strlen(h.extra) <= 9);
@@ -119,13 +129,21 @@ static void cruise(unsigned seed) {
     if (target < 0) target = w.x / Q;
     int d = target - w.paddle;
     auto button = d > 45 ? A::Right : d > 15 ? A::Down : d < -45 ? A::Left : d < -15 ? A::Up : A::Fire;
+    auto hint = w.guide();
+    if (hint.message) {
+      assert(w.remaining == 1 && w.returning() && !std::strcmp(h.message, hint.message));
+      button = hint.action;
+      ++hints;
+      auto prediction = w;
+      prediction.step(button);
+      assert(prediction.phase == Wall::Flight && prediction.vy < 0);
+      for (int i = 0; i < 16 && prediction.score == w.score; ++i) prediction.step(A::Fire);
+      assert(prediction.score > w.score && prediction.lives >= w.lives);
+    }
     Wall prior = w;
     w.step(button);
     ++presses;
-    if (w.lives < prior.lives) {
-      ++losses;
-      assert(!std::memcmp(w.brick, prior.brick, sizeof(w.brick)));
-    }
+    assert(w.lives >= prior.lives);
     if (w.event == Wall::Chip) ++chips;
     if (w.wide > prior.wide) ++caught;
     if (presses % 71 == 0) {
@@ -136,7 +154,7 @@ static void cruise(unsigned seed) {
       assert(resumed.valid() && image(w) == image(resumed) && w.score == resumed.score);
     }
   }
-  assert(walls == 63 && chips && caught && losses && w.phase == Wall::Clear && !w.remaining);
+  assert(walls == 63 && chips && caught && hints && w.phase == Wall::Clear && !w.remaining);
   assert(w.score > 2100 && w.lives > 0);
   auto last = image(w);
   w.step(A::Left);
@@ -146,10 +164,16 @@ static void cruise(unsigned seed) {
 
 static void checks() {
   Wall w{};
-  w.start(1);
-  for (int i = 0; i < 128 && w.phase != Wall::Sunk; ++i) w.step(A::Fire);
-  assert(w.phase == Wall::Sunk && !w.lives && w.valid());
-  assert(image(w));
+  for (unsigned seed = 0; seed < 2; ++seed) {
+    w.start(seed);
+    for (int i = 0; i < 128 && w.phase != Wall::Sunk; ++i) {
+      auto before = w;
+      w.step(A::Fire);
+      if (w.lives < before.lives) assert(!std::memcmp(w.brick, before.brick, sizeof(w.brick)));
+    }
+    assert(w.phase == Wall::Sunk && !w.lives && w.valid());
+    assert(image(w));
+  }
   w.start(1);
   auto bad = w;
   bad.brick[0] = 255;

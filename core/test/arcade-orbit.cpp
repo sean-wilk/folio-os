@@ -140,6 +140,72 @@ static void clearFirstWave() {
   }
   assert(game.stage==2 && game.points==475 && game.lives==3);
 }
+static void leadSight() {
+  auto g=openSpace();
+  g.ship={404*Q,35*Q,5,-4};
+  g.angle=6;
+  g.rocks[0].b={56*Q,31*Q,-4,1};
+  assert(g.lastShard() && g.linedUp(*g.lastShard()));
+  Hud hud;
+  g.hud(hud);
+  assert(std::strstr(hud.message,"Fire"));
+  g.step(A::Fire);
+  g.step(A::Down);
+  assert(g.stage==2);
+  g=openSpace();
+  g.ship={0,0,-10,-10};
+  g.rocks[0].b={400*Q,480*Q,4,4};
+  assert(g.closePass());
+  g.shield=1;
+  assert(!g.closePass());
+
+  // Verify the sight against actual impacts with drift, rotation, seams,
+  // all three weapon types and a full lifetime of coast after each shot.
+  unsigned seed=76;
+  auto random=[&](int n) {
+    seed=seed*1664525u+1013904223u;
+    return int((seed>>16)%unsigned(n));
+  };
+  for (int weapon=0; weapon<=2; ++weapon) {
+    int hits=0;
+    for (int i=0; i<512; ++i) {
+      g=openSpace();
+      g.ship.vx=short(random(27)-13);
+      g.ship.vy=short(random(27)-13);
+      auto& b=g.rocks[0].b;
+      b.x=short(random(g.W*Q));
+      b.y=short(random(g.H*Q));
+      b.vx=short(random(21)-10);
+      b.vy=short(random(21)-10);
+      g.angle=random(24);
+      g.weapon=weapon;
+      g.ammo=weapon ? 1 : 0;
+      bool expected=g.linedUp(*g.lastShard());
+      for (int t=0; t<g.Life && g.stage==1; ++t) {
+        g.step(t ? A::Down : A::Fire);
+        assert(g.valid());
+      }
+      assert(expected==(g.stage==2));
+      hits+=expected;
+    }
+    assert(hits>0 && hits<512);
+  }
+}
+
+static void firstMoves() {
+  Orbit g{};
+  g.start(1);
+  assert(!g.lastShard());
+  g.step(A::Fire);
+  g.step(A::Down);
+  g.step(A::Down);
+  assert(g.points==75 && g.notice==Orbit::Split);
+  g.start(1);
+  for (int i=0; i<2000 && g.lives; ++i) {
+    g.step(A::Fire);
+    assert(g.valid() && g.stage==1);
+  }
+}
 static unsigned char image[Ink::Height][Ink::Width];
 static void drawTest() {
   auto g = openSpace();
@@ -184,6 +250,6 @@ static void saves() {
   }
 }
 int main() {
-  flight(); impacts(); power(); protection(); clearFirstWave(); drawTest(); saves();
+  flight(); impacts(); power(); protection(); clearFirstWave(); firstMoves(); leadSight(); drawTest(); saves();
   std::printf("PASS · Cold Orbit. Dynamics, seams, fragments, pickups, waves, shields and saves (%zu bytes)\n",sizeof(Orbit));
 }
