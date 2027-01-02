@@ -1070,6 +1070,7 @@ static void apps() {
                "and imported shelf, app state\n";
 }
 #include "wifi.h"
+#include "game-log.h"
 static void homesTest(const std::vector<uint8_t>& font, const std::vector<uint8_t>& serif) {
   fs::create_directory(Storage.mount + "/Folio");
   auto boot = [&](Session& s) {
@@ -1079,6 +1080,7 @@ static void homesTest(const std::vector<uint8_t>& font, const std::vector<uint8_
     for (K k : keys) press(k);
   };
   wifiTests();
+  gameLogTest();
   // A reader without an account, Wi-Fi, books or a brief.
   Session empty;
   boot(empty);
@@ -1232,6 +1234,7 @@ static void homesTest(const std::vector<uint8_t>& font, const std::vector<uint8_
     for (int j=0; j<i; ++j) press(K::Right);
     press(K::Open);
     assert(session.daily.inGame());
+    assert(session.daily.timedGame() == i - 2);
     const auto initial = frame();
     assert(initial == frame()); // A redraw cannot move the ball or ship.
     sequence({K::Open, K::Right, K::Up, K::Left, K::Down});
@@ -1239,7 +1242,7 @@ static void homesTest(const std::vector<uint8_t>& font, const std::vector<uint8_
     assert(initial != moved);
     press(K::Back);
     const auto guide = frame(i == 2 ? "orbit-help" : i == 3 ? "wall-help" : "table-help");
-    assert(guide != moved && session.daily.inGame());
+    assert(guide != moved && session.daily.inGame() && session.daily.timedGame() == -1);
     press(K::Right);
     assert(frame("game-restart") != guide);
     press(K::Back);
@@ -1305,6 +1308,7 @@ static void homesTest(const std::vector<uint8_t>& font, const std::vector<uint8_
   for (const char* id : {"#orbit", "#cargo"}) {
     Shelf shelf;
     assert(!shelf.open(nullptr, id) && shelf.inApp());
+    assert(shelf.timedGame() == (!strcmp(id, "#orbit") ? 0 : -1));
     assert(!shelf.key(K::Right));
     if (!strcmp(id, "#orbit")) assert(!shelf.key(K::Back) && shelf.inApp());
     withoutCard([&] { assert(!shelf.key(K::Back) && shelf.inApp()); });
@@ -1578,6 +1582,34 @@ static void homesTest(const std::vector<uint8_t>& font, const std::vector<uint8_
   assert(personalised.showingToday() && personalised.daily.pins.list.count == 1);
   sequence({K::Back, K::Right, K::Open});
   frame("settings");
+  press(K::Left);
+  assert(session.daily.display.visible);
+  press(K::Back);
+  press(K::Right);
+  auto& developer = session.daily.developer;
+  assert(developer.active() && !developer.log.enabled() && session.daily.timedGame() == -1);
+  frame("developer");
+  withoutCard([&] { press(K::Open); });
+  assert(!developer.log.enabled());
+  frame("developer-failed");
+  press(K::Open);
+  assert(developer.log.enabled());
+  developer.log.afterFrame(0, 0, K::Left, 100, 15, 12, 240, false, 0);
+  frame("developer-on");
+  session.prepareSleep();
+  GameLog reopened;
+  reopened.begin();
+  assert(reopened.enabled() && reopened.count() == 1 && reopened.get(0)->panel == 240);
+  press(K::Right);
+  frame("developer-clear");
+  press(K::Back);
+  assert(developer.active() && developer.log.count() == 1);
+  withoutCard([&] { sequence({K::Right, K::Open}); });
+  assert(developer.log.enabled() && developer.log.count() == 1);
+  sequence({K::Right, K::Open});
+  assert(!developer.log.enabled() && !developer.log.count());
+  press(K::Back);
+  assert(!developer.active());
   press(K::Up);
   assert(session.daily.software.active());
   frame("software-update");
@@ -3069,6 +3101,16 @@ int main(int argc, char** argv) {
     assert(!strcmp(argv[4], "--receive"));
     Storage.mount = argv[1];
     DayTransfer receive;
+    auto query = [](const char* request) { return session.daily.developer.log.query(request); };
+    auto& logs = session.daily.developer.log;
+    logs.begin();
+    assert(logs.toggle());
+    for (int i = 0; i < 515; ++i) {
+      int title = i % 3;
+      logs.afterFrame(title, title, K::Open, i * 37, 15, 8, 217, i % 10 == 0, i);
+    }
+    assert(logs.flush());
+    logs.begin();
     uint32_t now = 0;
     for (unsigned char c : std::string("FOLIO DAY 123 00000000\n")) receive.accept(c, ++now, true);
     assert(receive.active() && !strcmp(receive.poll(now + 5001, true), "FOLIO DAY ERROR timeout"));
@@ -3076,7 +3118,7 @@ int main(int argc, char** argv) {
     assert(receive.active() && !strcmp(receive.poll(++now, false), "FOLIO DAY ERROR busy"));
     char byte;
     while (std::cin.get(byte)) {
-      if (const char* reply = receive.accept(uint8_t(byte), ++now, true)) std::cout << reply << std::endl;
+      if (const char* reply = receive.accept(uint8_t(byte), ++now, true, query)) std::cout << reply << std::endl;
     }
     std::ifstream face(argv[2], std::ios::binary), body(argv[3], std::ios::binary);
     std::vector<uint8_t> font(std::istreambuf_iterator<char>{face}, {}),

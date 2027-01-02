@@ -119,7 +119,8 @@ class DayTransfer {
     }
     return nullptr;
   }
-  const char* accept(uint8_t b, uint32_t now, bool available) {
+  using GameQuery = const char* (*)(const char*);
+  const char* accept(uint8_t b, uint32_t now, bool available, GameQuery query = nullptr) {
     last = now;
     if (active()) {
       if (!available) return error("busy");
@@ -132,7 +133,12 @@ class DayTransfer {
       bool skip = discard;
       used = 0;
       discard = false;
-      return skip ? nullptr : command(available);
+      if (skip) return nullptr;
+      // Share only the ASCII header parser. Binary DAY bytes can never
+      // request a timing record, even if they contain a complete command.
+      if (query && !strncmp(header, "FOLIO GAME?", 11) && (!header[11] || header[11] == ' '))
+        return query(header + 11);
+      return command(available);
     }
     if (b < 32 || b > 126 || used >= sizeof(header) - 1)
       discard = true;

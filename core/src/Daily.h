@@ -8,6 +8,7 @@
 #include "Weather.h"
 #include "SleepArt.h"
 #include "SoftwareUpdate.h"
+#include "DeveloperTools.h"
 #include <variant>
 
 namespace core {
@@ -89,7 +90,9 @@ class Daily {
   Weather weather;
   Pins pins;
   SleepArt display;
+  DeveloperTools developer;
   bool begin() {
+    developer.log.begin();
     pins.begin();
     display.begin();
     weather.begin();
@@ -137,6 +140,12 @@ class Daily {
     return settings && !parent && !settings->confirm && !display.visible && !sync.visible;
   }
   bool inWeather() const { return std::holds_alternative<Sky>(view); }
+  int timedGame() const {
+    if (sync.visible || sync.wifi.showing()) return -1;
+    if (auto* play = std::get_if<PocketGames>(&view)) return play->timedGame();
+    if (auto* shelf = std::get_if<Shelf>(&view)) return shelf->timedGame();
+    return -1;
+  }
   bool suspendGame() {
     if (auto* play = std::get_if<PocketGames>(&view)) return play->suspend();
     if (auto* shelf = std::get_if<Shelf>(&view)) return shelf->suspendGame();
@@ -181,7 +190,9 @@ class Daily {
       return false;
     }
     if (auto* settings = std::get_if<About>(&view)) {
-      if (software.active())
+      if (developer.active())
+        developer.key(key);
+      else if (software.active())
         software.key(key);
       else if (parent && key == Key::Up && !settings->confirm && !display.visible && !sync.visible)
         software.open();
@@ -195,7 +206,9 @@ class Daily {
           if (!settings->saveFailed) swapped = !swapped;
         }
         settings->confirm = false;
-      } else if (horizontal(key))
+      } else if (parent && key == Key::Right)
+        developer.open();
+      else if (horizontal(key))
         display.open();
       else if (key == Key::Open)
         sync.visible = true;
@@ -259,23 +272,27 @@ class Daily {
       c.text(24, 218, 27, *error, 432, 5);
       c.hints(nullptr, back, nullptr, nullptr);
     } else {
+      if (developer.active()) return developer.paint(c);
       if (software.active()) return software.paint(c);
       if (display.visible) return display.paint(c);
       if (sync.visible) return sync.paint(c);
       const auto& settings = std::get<About>(view);
       pageTitle(c, parent ? "Settings" : "Folio Core");
       if (parent) {
-        c.text(24, 191, 26, "Phone and Wi-Fi", 432, 1, true);
-        c.text(24, 232, 22, "Press OK to manage connections.", 432, 2);
-        c.rule(276);
-        c.text(24, 319, 26, "Sleep screen", 432, 1, true);
-        c.text(24, 360, 22, "Use either bottom arrow to change it.", 432, 2);
-        c.rule(405);
-        c.text(24, 448, 26, "Software update", 432, 1, true);
-        c.text(24, 489, 22, "Press Side up for firmware updates.", 432, 2);
-        c.rule(534);
-        c.text(24, 578, 26, "Front buttons", 432, 1, true);
-        c.text(24, 619, 22, swapped ? "OK is first. Press Side down to swap." : "Back is first. Press Side down to swap.", 432, 2);
+        c.text(24, 185, 26, "Phone and Wi-Fi", 432, 1, true);
+        c.text(24, 222, 22, "Press OK to manage connections.", 432, 1);
+        c.rule(251);
+        c.text(24, 291, 26, "Sleep screen", 432, 1, true);
+        c.text(24, 328, 22, "Press Left to change it.", 432, 1);
+        c.rule(357);
+        c.text(24, 397, 26, "Software update", 432, 1, true);
+        c.text(24, 434, 22, "Press Side up for update options.", 432, 1);
+        c.rule(463);
+        c.text(24, 503, 26, "Front buttons", 432, 1, true);
+        c.text(24, 540, 21, swapped ? "OK first. Side down to swap." : "Back first. Side down to swap.", 432, 1);
+        c.rule(569);
+        c.text(24, 609, 26, "Developer tools", 432, 1, true);
+        c.text(24, 646, 22, developer.log.enabled() ? "Recording games. Right for options." : "Press Right for game timings.", 432, 1);
         if (settings.confirm) {
           c.text(24, 710, 23, "Swap OK and Back?", 432, 1, true);
           c.hints("Save", "Cancel", nullptr, nullptr);
@@ -283,7 +300,7 @@ class Daily {
           c.text(24, 710, 20,
                  settings.saveFailed ? "Could not save. Keys unchanged." : "Folio Daily   /   " FOLIO_VERSION,
                  432, 1, true);
-          c.hints("Sync", "Menu", "Display", "Display");
+          c.hints("Sync", "Menu", "Display", "Tools");
         }
         return;
       }

@@ -11,6 +11,11 @@ from pathlib import Path
 spec = importlib.util.spec_from_file_location(
     "sender", Path(__file__).resolve().parents[2] / "tools/send-day.py"
 )
+timings = importlib.util.spec_from_file_location(
+    "game_log", Path(__file__).resolve().parents[2] / "tools/game-log.py"
+)
+game_log = importlib.util.module_from_spec(timings)
+timings.loader.exec_module(game_log)
 sender = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(sender)
 date = "2026-12-29"
@@ -52,6 +57,39 @@ with tempfile.TemporaryDirectory() as tmp:
     args = [sys.argv[1], tmp, sys.argv[2], sys.argv[3], "--receive"]
     with subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
         usb = Link(proc)
+        rows = game_log.collect(usb)
+        assert len(rows) == 512
+        assert rows[0][:7] == ("Cold Orbit", "Select", 111, 15, 8, 217, 240)
+        assert rows[-1][2] == 514 * 37 and all(row[8] == 1 for row in rows)
+        assert "p95 240 ms" in game_log.summary(rows)
+        # Both live timing traffic and a truncated reply can precede a retry.
+        class NoisyLink(Link):
+            def __init__(self, process):
+                super().__init__(process)
+                self.extra = [b"booting", b"FOLIO GAME RO", b"unrelated"]
+
+            def readline(self, limit):
+                return self.extra.pop() if self.extra else super().readline(limit)
+
+        assert game_log.collect(NoisyLink(proc)) == rows
+
+        class DamagedLink(Link):
+            def readline(self, limit):
+                # Alter only the panel timing. The row number can also be 217.
+                return super().readline(limit).replace(b" 15 8 217 ", b" 15 8 218 ")
+
+        try:
+            game_log.collect(DamagedLink(proc))
+        except RuntimeError as err:
+            assert "changed log" in str(err)
+        else:
+            raise AssertionError("Accepted changed game data")
+        # A log request inside a binary day payload can only be body bytes.
+        usb.write(b"FOLIO DAY 12 00000000\n")
+        sender.reply(usb, "NEXT 0")
+        usb.write(b"FOLIO GAME?\n")
+        assert usb.readline(160).strip() == b"FOLIO DAY ERROR checksum"
+        print("PASS · USB timings, 512 verified rows in order and isolated binary transfer")
         assert sender.read_day(io.BytesIO(payload), date) == payload
         sender.send(usb, payload)
         target = Path(tmp) / "Folio/today.day.json"

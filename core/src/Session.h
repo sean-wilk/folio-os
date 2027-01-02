@@ -158,7 +158,10 @@ class Session {
 #if FOLIO_DAILY
     daily.sync.wifi.clearPassword();
     gameSaveFailed = mounted && !daily.suspendGame();
-    if (mounted) homes.saveHistory();
+    if (mounted) {
+      daily.developer.log.flush();
+      homes.saveHistory();
+    }
     if (library.current()) home.remember(library);
     home.inbox.remember();
 #endif

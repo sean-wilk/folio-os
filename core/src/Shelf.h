@@ -160,6 +160,7 @@ class Shelf {
   int selection() const { return row; }
   bool isCompact() const { return compact; }
   const char* pin() { return pins->toggle(id(), name()); }
+  int timedGame() const { return games.timedGame(); }
   bool suspendGame() { return games.suspend(); }
   bool inApp() const { return running || games.active(); }
   const char* key(Key key) {
