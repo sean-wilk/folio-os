@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-DIGEST' 'wasm-unsafe-eval'; base-uri 'none'; form-action 'none'">
+<title>Folio Arcade · Playtest</title>
+<style>
+*{box-sizing:border-box}body{--ink:#172f2b;--orange:#ed9b45;background:#f7f6ed;color:var(--ink);font:16px/1.45 system-ui,sans-serif;margin:0}
+.wrap{max-width:975px;margin:auto;padding:0 22px}
+header,.row,.keys,.meter,nav{display:flex;align-items:center;justify-content:space-between}
+header{border-bottom:1px solid #bac7b9;height:68px}
+header strong{font: bold 27px Georgia,serif;letter-spacing:-1.1px}em{color:#426957;font-weight:normal}
+small,.meter,.eyebrow{font: bold 12px/1.5 ui-monospace,monospace;letter-spacing:.08em;text-transform:uppercase}
+small:before,.eyebrow:before{content:'';display:inline-block;width:10px;height:10px;background:var(--orange);margin-right:9px}
+main{display:grid;grid-template-columns:minmax(0,1fr) minmax(362px,470px);gap:6%;align-items:center;padding:24px 0 40px}
+h1{font:normal clamp(2.6rem,5.2vw,4.1rem)/1.04 Georgia,serif;letter-spacing:-.056em;margin:20px 0}
+p{margin:0 0 24px;max-width:36ch}button{color:inherit;font:inherit;cursor:pointer;background:none;border:0;touch-action:manipulation}
+a{color:inherit} .more{display:flex;gap:18px;margin-top:12px;font-size:13px} button:focus-visible{outline:3px solid #cb6411;outline-offset:2px}
+nav{gap:4px;flex-wrap:wrap;margin:0 0 33px}
+nav button{font-size:14px;font-weight:600;padding:12px 9px;border-radius:9px}
+nav button[aria-pressed=true]{color:white;background:var(--ink)}
+button:hover{background:#e0e6da}
+details{border-top:1px solid #a5b2a8;padding:14px 0;font-size:15px}
+summary{cursor:pointer;font-weight:bold}details p{margin:12px 0 0}#reset{font-size:14px;font-weight:600;padding:10px 0;text-decoration:underline;text-underline-offset:4px}
+.machine{width:100%;justify-self:center;max-width:clamp(344px,calc((100svh - 280px)*.84375),470px);background:#e0e7d6;border-radius:22px;border:1.5px solid var(--ink);box-shadow:0 5px 0 var(--ink);padding:15px}
+.meter{font-size:13px;letter-spacing:.01em;padding:0 0 9px}
+canvas{display:block;aspect-ratio:432/512;width:100%;height:auto;outline:2px solid var(--ink);background:#faf9f3}
+#signal{display:grid;min-height:40px;align-items:center;text-align:center;font-size:14px;font-weight:600}
+.keys{gap:5px;align-items:stretch}
+.keys button{flex:1;border:1px solid var(--ink);border-radius:8px;font-size:12px;font-weight:650;line-height:1.35;min-height:55px;background:#fdfdf6;box-shadow:0 2px var(--ink);padding:4px 1px;user-select:none;-webkit-user-select:none}
+.keys b{display:block;font:600 18px/1.2 system-ui;margin-bottom:3px}.keys button:nth-child(3){background:var(--orange);flex:1.25}
+.keys button:active,.keys button.pressed{transform:translateY(2px);box-shadow:none}
+.keys button:disabled{opacity:.45;cursor:default}
+#hint{font-size:13px;color:#496055;margin-top:14px}
+@media(max-width:780px){
+.wrap{max-width:500px;padding:0 13px}main{display:flex;flex-direction:column;gap:0;padding:7px 0 22px}
+header{height:45px}header strong{font-size:23px}small{font-size:10px}
+section{display:contents}nav{order:0;margin:0 0 9px;width:100%;gap:0}nav button{padding:10px 6px;min-height:44px;font-size:clamp(12px,3.5vw,15px)}
+.machine{order:1;max-width:clamp(283px,calc((100svh - 260px)*.84375),438px);padding:11px;border-radius:15px}
+.copy{order:2;width:100%;margin-top:23px}.eyebrow,h1{display:none}p{font-size:15px;margin-bottom:14px;max-width:100%}
+.meter{font-size:clamp(11px,3.25vw,13px)}#signal{font-size:clamp(12px,3.6vw,14px)}.keys button{font-size:clamp(10px,3vw,12px)}
+}
+@media(max-height:530px) and (orientation:landscape) {
+  .wrap{max-width:810px;padding-inline:10px}
+  header{display:none}
+  main{display:flex;flex-direction:column;gap:0;padding:3px 0 16px}
+  section{display:contents}
+  nav{order:0;width:100%;max-width:540px;margin-bottom:3px}
+  nav button{padding:4px 10px;min-height:40px}
+  .machine{--field:calc((100svh - 78px)*.84375);max-width:100%;order:1;padding:9px 12px;display:grid;grid-template-columns:min(var(--field),47%) 1fr;align-items:center;column-gap:14px}
+  canvas{grid-row:1/4;grid-column:1}
+  .meter,#signal,.keys{grid-column:2}
+  .meter{font-size:12px}
+  .keys{display:grid;grid-template-columns:repeat(6,1fr);gap:6px}
+  .keys button{grid-column:span 2;min-height:46px}
+  .keys button:nth-child(n+4){grid-column:span 3}
+  .copy{order:2;width:100%;margin-top:18px}
+  p{max-width:none}
+  .eyebrow,h1{display:none}
+}
+@media(max-height:390px) and (max-width:600px) and (orientation:landscape) {
+  .meter{display:grid;grid-template-columns:1fr 1fr;gap:5px}
+  .machine{grid-template-columns:min(var(--field),46%) 1fr}
+}
+</style></head>
+<body><div class="wrap"><header><strong>Folio <em>Arcade</em></strong><small>Game preview</small></header>
+<main><section><nav aria-label="Choose game"><button>Cold Orbit</button><button>Breakwater</button><button>Starboard</button></nav>
+<div class="copy"><div class="eyebrow" id="turn">One move at a time</div><h1 id="title">Cold Orbit</h1>
+<p id="intro"></p>
+<details open><summary>How to play</summary><p id="guide"></p>
+<p id="hint">Tap once per move. Use the arrow keys and Space, or the buttons beneath the board. Time stops between moves. Switching games keeps your run until you close this page.</p></details>
+<button id="reset">Start a new run</button>
+<div class="more"><a href="/marketplace.html?kind=game" id="back" hidden>← Marketplace</a>
+<a href="data:application/zip;base64,SOURCE_ZIP" download="folio-arcade-source.zip">Source · GPLv3 ↓</a></div></div></section>
+<div class="machine" role="group" aria-label="Game and controls">
+<div class="meter"><span id="stage"></span><span id="score"></span><span id="life"></span><span id="bonus"></span></div>
+<canvas width="432" height="512" aria-label="Game board"></canvas>
+<div id="signal" role="status">This preview needs JavaScript and WebAssembly.</div>
+<div class="keys"><button data-key="0"><b>←</b><span></span></button><button data-key="2"><b>↑</b><span></span></button><button data-key="4"><b>●</b><span></span></button><button data-key="3"><b>↓</b><span></span></button><button data-key="1"><b>→</b><span></span></button></div>
+</div></main></div>
+<script>SCRIPT</script></body></html>

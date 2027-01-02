@@ -91,7 +91,7 @@ class Homes {
         return 0;
       case Page::Games:
       case Page::GamesList:
-        return std::max(2, apps.size());
+        return std::max(PocketGames::count, apps.size());
       case Page::Menu:
         return MenuRows + daily.pins.list.count;
       case Page::Customise:
@@ -176,8 +176,8 @@ class Homes {
         return daily.sync.openUpdates();
       default: {
         auto id = daily.pins.list.items[cursor() - MenuRows].id;
-        if (!strcmp(id, "#cargo") || !strcmp(id, "#night"))
-          daily.game(!strcmp(id, "#cargo"), "Menu");
+        if (int game = PocketGames::find(id); game >= 0)
+          daily.game(game, "Menu");
         else
           daily.launch(A::Shelf, font, body, "Menu", id);
       }
@@ -217,8 +217,7 @@ class Homes {
         return i == 0 ? Frame{380, 115} : Frame{502 + (i - 1) * 59, 54};
       case Page::Games:
       case Page::GamesList:
-        if (apps.size() > 2) return {AppsTab::top(i), 83};
-        return {178 + i * 229, 213};
+        return {AppsTab::top(i), 83};
       case Page::Menu:
         return i < MenuRows ? Frame{153 + i * 40, 40} : Frame{511 + (i - MenuRows) * 46, 44};
       case Page::Customise:
@@ -432,40 +431,6 @@ class Homes {
     if (!brief.available)
       c.text(32, 677, 20, "Saved books and articles are available offline on Read.", 416, 2, false, true);
   }
-  void play(Canvas& c) const {
-    for (int i = 0; i < 2; ++i) {
-      const int y = row(i).top;
-      for (int j = 0; j < 25; ++j) {
-        const int x = 42 + (j % 5) * 20, top = y + 56 + (j / 5) * 20;
-        if (i == 0) {
-          if (0x137c84 & (1 << j))
-            c.box(x, top, 16, 16);
-          else {
-            c.box(x, top, 16, 16);
-            c.box(x + 2, top + 2, 12, 12, true);
-          }
-        } else if (j < 5 || j >= 20 || j % 5 == 0 || j % 5 == 4)
-          c.box(x, top, 17, 17);
-        else if (j == 12 || j == 13) {
-          if (j == 12) {
-            c.box(x, top, 17, 17);
-            c.box(x + 2, top + 2, 13, 13, true);
-          }
-          for (int k = 0; k < 11; ++k) {
-            c.box(x + 3 + k, top + 3 + k, 2, 2);
-            c.box(x + 13 - k, top + 3 + k, 2, 2);
-          }
-        } else if (j == 11) {
-          c.box(x, top, 17, 17);
-          c.box(x + 3, top + 5, 4, 4, true);
-          c.box(x + 10, top + 5, 4, 4, true);
-        }
-      }
-      c.text(167, y + 57, 28, PocketGames::name(i), 268, 1, true, false, true);
-      c.text(168, y + 95, 21, PocketGames::description(i), 266, 4);
-    }
-    c.text(24, 689, 19, "Back saves your place.", 432, 1, false, true);
-  }
   void menuList(Canvas& c) const {
     pageTitle(c, "Menu");
     char updates[64];
@@ -670,7 +635,7 @@ class Homes {
       openRead(font, body);
     else if (page == Page::Today)
       openToday(font, body);
-    else if (page == Page::Apps || (playingList() && cursor() >= 2)) {
+    else if (page == Page::Apps || (playingList() && cursor() >= PocketGames::count)) {
       if (apps.size()) {
         if (apps.fresh(cursor())) PhoneInstall::arrival[0] = 0;
         if (apps.live(cursor())) {
@@ -730,10 +695,7 @@ class Homes {
         return;
       case Page::Games:
       case Page::GamesList:
-        if (apps.size() > 2)
-          apps.paint(c, cursor(), daily.pins);
-        else
-          play(c);
+        apps.paint(c, cursor(), daily.pins);
         break;
       case Page::Menu:
         menuList(c);

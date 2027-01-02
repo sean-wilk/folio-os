@@ -18,7 +18,7 @@ class Shelf {
   Pins* pins = nullptr;
   const char* id() const {
     return row < installed() ? folio::str(root()["apps"][row]["id"])
-                             : (row == installed() ? "#night" : "#cargo");
+                             : PocketGames::shortcut(row - installed());
   }
   const char* name() const {
     return row < installed() ? folio::str(root()["apps"][row]["name"]) : PocketGames::name(row - installed());
@@ -26,7 +26,7 @@ class Shelf {
   char buf[320]{};
   Value root() const { return data.root(); }
   int installed() const { return root()["apps"].size(); }
-  int count() const { return installed() + (classic ? 2 : 0); }
+  int count() const { return installed() + (classic ? PocketGames::count : 0); }
   folio::Record<uint32_t> viewPreference;
   bool compact = false, writeFailed = false;
   int perPage() const { return compact ? 6 : 3; }
@@ -48,7 +48,7 @@ class Shelf {
     for (int i = start; i < std::min(count(), start + n); ++i) {
       const int y = 205 + (i - start) * (compact ? 76 : 152);
       const auto* appId =
-          i < installed() ? folio::str(root()["apps"][i]["id"]) : (i == installed() ? "#night" : "#cargo");
+          i < installed() ? folio::str(root()["apps"][i]["id"]) : PocketGames::shortcut(i - installed());
       const bool pinned = pins && pins->index(appId) >= 0;
       const int baseline = y + (compact ? 43 : 33);
       int font = 25;
@@ -160,9 +160,13 @@ class Shelf {
   int selection() const { return row; }
   bool isCompact() const { return compact; }
   const char* pin() { return pins->toggle(id(), name()); }
+  bool suspendGame() { return games.suspend(); }
   bool inApp() const { return running || games.active(); }
   const char* key(Key key) {
-    if (games.active()) return games.key(key) ? nullptr : "Could not save game.";
+    if (games.active()) {
+      games.key(key);  // The game handles retry without dropping its in-memory board.
+      return nullptr;
+    }
     if (key == Key::Back)
       running = false;
     else if (!running) {

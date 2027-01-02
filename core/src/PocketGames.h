@@ -1,15 +1,20 @@
 #pragma once
 #include "Chrome.h"
 #include "Records.h"
+#include "ArcadeReader.h"
 
 namespace core {
-// Two original, untimed board games. No animation or per-move card writes.
+// Untimed puzzles and arcade games. No animation or per-move card writes.
 class PocketGames {
   struct State {
     uint32_t level = 0, moves = 0, cursor = 0, board = 0;
   } s;
   folio::Record<State> record;
+  ArcadeReader arcadeGame;
   int game = -1;
+  enum class Prompt { None, SaveFailed, Discard };
+  Prompt prompt = Prompt::None;
+  bool puzzleChanged = false;
   static constexpr int Stages = 6;
   // Each level is constructed by applying these switches to a dark board.
   static constexpr uint32_t switches[Stages] = {1u << 12, 0x10040, 0x21008, 0x110044, 0x01050101, 0x111411};
@@ -92,8 +97,27 @@ class PocketGames {
   }
 
  public:
-  static const char* name(int id) { return id ? "Cargo Bay" : "Night Shift"; }
+  static constexpr int count = 2 + arcade::Count;
+  static const char* shortcut(int i) {
+    static constexpr const char* ids[] = {"#night","#cargo","#orbit","#wall","#table"};
+    return ids[i];
+  }
+  static int find(const char* id) {
+    for(int i=0; i<count; ++i) if (!strcmp(shortcut(i),id)) return i;
+    return -1;
+  }
+  static const char* name(int id) {
+    if (id >= 2) return arcade::controls[id-2].name;
+    return id ? "Cargo Bay" : "Night Shift";
+  }
+  bool suspend() {
+    if (game >= 2) return arcadeGame.save();
+    if (active() && puzzleChanged && !record.save(s)) return false;
+    puzzleChanged = false;
+    return true;
+  }
   static const char* description(int id) {
+    if (id >= 2) return arcade::controls[id-2].description;
     return id ? "Guide the little robot. Push one crate onto the X in each of six bays."
               : "Put the town to sleep. One switch changes up to five windows at once.";
   }
@@ -101,15 +125,39 @@ class PocketGames {
   bool solved() const { return !game ? s.board == 0 : bays[s.level][s.board] == 'x'; }
   unsigned level() const { return s.level; }
   bool start(int id) {
+    if (id < 0 || id >= count) return false;
     game = id;
+    prompt = Prompt::None;
+    puzzleChanged = false;
+    if (game >= 2) return arcadeGame.begin(game-2);
     if (!record.load(id ? "cargo" : "windows", 1, s) || !valid()) setup(0);
     return !record.failed();
   }
   bool key(Key k) {
-    if (k == Key::Back) {
-      game = -1;
-      return record.save(s);
+    if (prompt == Prompt::Discard) {
+      if (k == Key::Back) prompt = Prompt::SaveFailed;
+      if (k == Key::Open) game = -1;
+      return true;
     }
+    if (prompt == Prompt::SaveFailed) {
+      if (k == Key::Back) prompt = Prompt::None;
+      if (k == Key::Right) prompt = Prompt::Discard;
+      if (k != Key::Open) return true;
+      k = Key::Back;  // Retry the same save without taking another turn.
+    }
+    if (k == Key::Back) {
+      if (!suspend()) {
+        prompt = Prompt::SaveFailed;
+        return false;
+      }
+      game = -1;
+      return true;
+    }
+    if (game >= 2) {
+      arcadeGame.key(k);
+      return true;
+    }
+    puzzleChanged = true;
     if (solved()) {
       if (k == Key::Open) setup((s.level + 1) % Stages);
       return true;
@@ -142,6 +190,21 @@ class PocketGames {
     return true;
   }
   void paint(Canvas& c) const {
+    if (prompt != Prompt::None) {
+      pageTitle(c, name(game));
+      if (prompt == Prompt::Discard) {
+        c.text(24, 222, 29, "Leave without saving?", 432, 1, true);
+        c.text(24, 286, 24, "You’ll lose any progress since the last save.", 432, 3);
+        c.hints("Leave", "Cancel", nullptr, nullptr);
+      } else {
+        c.text(24, 222, 29, "Couldn’t save to the card", 432, 1, true);
+        c.text(24, 286, 24, "Your game is still open. Retry to save and leave, or resume playing.", 432, 4);
+        c.text(24, 466, 22, "If the reader goes to sleep, you may lose unsaved progress.", 432, 4);
+        c.hints("Retry", "Resume", nullptr, "Leave?");
+      }
+      return;
+    }
+    if (game >= 2) return arcadeGame.paint(c);
     pageTitle(c, name(game));
     char line[80];
     snprintf(line, sizeof(line), "%s %u / %d      %s %u", game ? "BAY" : "BLOCK", unsigned(s.level + 1),

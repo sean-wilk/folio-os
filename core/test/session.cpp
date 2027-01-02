@@ -691,10 +691,10 @@ static void apps() {
   auto shelf = session.daily.shelfView();
   assert(shelf && !shelf->isCompact() && shelf->selection() == 0);
   press(K::Left);
-  assert(shelf->selection() == 5);
+  assert(shelf->selection() == 3 + PocketGames::count);
   frame("shelf-more");
   press(K::Down);
-  assert(shelf->selection() == 5 && shelf->isCompact());
+  assert(shelf->selection() == 3 + PocketGames::count && shelf->isCompact());
   frame("shelf-list");
   press(K::Back);
   press(K::Open);
@@ -703,7 +703,7 @@ static void apps() {
   assert(frame() == shelfFrame);
   std::cout << "PASS · 3 and 6 app views, page wrap, row retention and view "
                "setting\n";
-  press(K::Left);
+  for (int i=0; i<PocketGames::count-1; ++i) press(K::Left);
   press(K::Up);
   assert(session.daily.pins.index("#cargo") == 0);
   Pins restoredPins;
@@ -726,7 +726,7 @@ static void apps() {
   press(K::Left);
   press(K::Open);
   assert(frame() == shelfFrame);
-  press(K::Left);
+  for (int i=0; i<PocketGames::count-1; ++i) press(K::Left);
   press(K::Open);
   auto bay = frame("cargo");
   press(K::Right);
@@ -748,8 +748,7 @@ static void apps() {
   press(K::Open);
   assert(frame() == second);
   press(K::Back);
-  press(K::Right);
-  press(K::Right);
+  for (int i=0; i<PocketGames::count; ++i) press(K::Right);
   assert(frame() == shelfFrame);
   press(K::Open);
   auto before = frame("recipe");
@@ -1215,8 +1214,89 @@ static void homesTest(const std::vector<uint8_t>& font, const std::vector<uint8_
   press(K::Back);
   assert(session.canReceive() && session.focus() == 0 && frame() == appTab);
   press(K::Down);
-  frame("games-tab");
-  testHighlights(2);
+  auto withoutCard = [](auto action) {
+    const auto card = Storage.mount;
+    file("/unavailable", "not a directory");
+    Storage.mount += "/unavailable";
+    action();
+    Storage.mount = card;
+    assert(fs::remove(card + "/unavailable"));
+  };
+  const auto gamesTab = frame("games-tab");
+  testHighlights(PocketGames::count);
+  for (int i = 2; i < PocketGames::count; ++i) {
+    int marks = 0;
+    for (int x = 38; x < 80; ++x)
+      for (int v = 0; v < 42; ++v) marks += ink(gamesTab, x, AppsTab::top(i) + 21 + v);
+    assert(marks > 100);  // Starboard sits below the arcade playfield’s 512 px clip.
+    for (int j=0; j<i; ++j) press(K::Right);
+    press(K::Open);
+    assert(session.daily.inGame());
+    const auto initial = frame();
+    assert(initial == frame()); // A redraw cannot move the ball or ship.
+    sequence({K::Open, K::Right, K::Up, K::Left, K::Down});
+    auto moved = frame(i == 2 ? "orbit" : i == 3 ? "wall" : "table");
+    assert(initial != moved);
+    if (i == 2) {
+      session.prepareSleep();
+      assert(fs::exists(Storage.mount + "/Folio/core/arc-orbit.1"));
+      session.prepareSleep();
+      assert(!fs::exists(Storage.mount + "/Folio/core/arc-orbit.0"));  // No extra write.
+    }
+    if (i == 3) {
+      // A temporary write failure must leave the board intact until Retry succeeds.
+      withoutCard([] { press(K::Back); });
+      assert(session.daily.inGame() && !session.canReceive());
+      auto failed = frame("game-save-failed");
+      assert(failed != moved);
+      press(K::Back);
+      assert(frame() == moved);
+      withoutCard([] { press(K::Back); });
+      press(K::Right);
+      assert(frame("game-discard") != failed);
+      press(K::Back);
+      assert(frame() == failed);
+      press(K::Open);
+    } else press(K::Back);
+    assert(session.canReceive());
+    press(K::Open);
+    assert(moved == frame()); // Includes trails and remaining ammunition.
+    if (i == 3) {
+      // A blocked second slot cannot prevent sleep or replace the last good save.
+      const auto blocked = Storage.mount + "/Folio/core/arc-wall.0";
+      assert(fs::create_directory(blocked));
+      press(K::Open);
+      assert(frame() != moved);
+      const auto style = session.daily.display.saved;
+      session.daily.display.saved = {SleepArt::Waves, 0, 1};
+      assert(session.motionFrame(pixels.data(), 0));
+      const auto warning = frame("game-save-sleep", true);
+      assert(!session.motionFrame(pixels.data(), 0));
+      sequence({K::Back, K::Open});  // Retry fails again.
+      assert(session.daily.inGame());
+      sequence({K::Right, K::Open});  // Explicitly leave unsaved.
+      assert(session.canReceive());
+      assert(fs::remove(blocked));
+      session.prepareSleep();
+      assert(session.motionFrame(pixels.data(), 0));
+      session.sleep(pixels.data());
+      assert(pixels != warning);
+      session.daily.display.saved = style;
+      press(K::Open);
+      assert(frame() == moved);
+    }
+    press(K::Back);
+    for (int j=0; j<i; ++j) press(K::Left);
+  }
+  // The Classic layout opens pinned games through Shelf instead of Daily.
+  for (const char* id : {"#orbit", "#cargo"}) {
+    Shelf shelf;
+    assert(!shelf.open(nullptr, id) && shelf.inApp());
+    assert(!shelf.key(K::Right));
+    withoutCard([&] { assert(!shelf.key(K::Back) && shelf.inApp()); });
+    assert(!shelf.key(K::Open) && !shelf.inApp());
+  }
+  std::cout << "PASS · arcade icons, resume, retry, confirmed discard and sleep on save failure\n";
   press(K::Open);
   assert(session.daily.inGame());
   press(K::Back);
@@ -1526,7 +1606,7 @@ static void homesTest(const std::vector<uint8_t>& font, const std::vector<uint8_
   assert(session.inLibrary());
   sequence({K::Back, K::Right, K::Right, K::Right, K::Right, K::Right, K::Open, K::Right, K::Open, K::Back, K::Back, K::Up});
   frame("games");
-  testHighlights(2);
+  testHighlights(PocketGames::count);
   press(K::Open);
   assert(session.daily.inGame());
   sequence({K::Back, K::Back, K::Right, K::Right, K::Right, K::Right, K::Right, K::Open, K::Left, K::Open});
@@ -1663,7 +1743,7 @@ int main(int argc, char** argv) {
       assert(receive('A', app) == "installed" && session.homes.appInstalled());
       assert(before != frame("games-custom"));
       press(K::Left);
-      assert(session.focus() == 2);
+      assert(session.focus() == PocketGames::count);
       press(K::Open);
       auto first = frame("ice-start");
       assert(session.daily.shelfView() && session.daily.shelfView()->inApp());
@@ -1673,7 +1753,7 @@ int main(int argc, char** argv) {
       auto moved = frame("ice-slide");
       assert(first != moved);
       press(K::Back);
-      assert(session.focus() == 2);
+      assert(session.focus() == PocketGames::count);
       press(K::Open);
       assert(frame() == moved);
       press(K::Open);
