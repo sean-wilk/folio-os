@@ -10,6 +10,7 @@
 #include "Session.h"
 #if FOLIO_DAILY
 #include "DayTransfer.h"
+#include <atomic>
 #include "Radio.h"
 #include "TlsMemory.h"
 #include <esp_sleep.h>
@@ -79,12 +80,19 @@ StaticQueue_t pendingStorage;
 uint8_t eventStorage[Capacity * sizeof(core::Press)];
 QueueHandle_t pending;
 TaskHandle_t sampler = nullptr;
+#if FOLIO_DAILY
+std::atomic<uint32_t> queueOverflows{0};
+#endif
 
 void scanButtons() {
   core::Press press;
   if (!controls.sample(keys.getState(), millis(), press)) return;
   if (press.key == core::Key::Power) xQueueReset(pending);
+#if FOLIO_DAILY
+  if (xQueueSend(pending, &press, 0) != pdPASS) queueOverflows.fetch_add(1, std::memory_order_relaxed);
+#else
   xQueueSend(pending, &press, 0);
+#endif
 }
 void capture(void*) {
   for (;;) {
@@ -178,6 +186,7 @@ void dispatch(core::Press press) {
 #error Highlight updates require the SDK to retain the last displayed framebuffer
 #endif
   const int previous = session.focus();
+  const int game = session.daily.timedGame();
 #endif
   auto key = session.map(press.key);
 #if FOLIO_DAILY
@@ -249,6 +258,8 @@ void dispatch(core::Press press) {
 #endif
 #if FOLIO_DAILY
   if (privateInput) return;
+  session.daily.developer.log.afterFrame(game, session.daily.timedGame(), key, press.at, wait, draw, panel,
+                                        (turns - 1) % 10 == 0, queueOverflows.load(std::memory_order_relaxed));
 #endif
   if (Serial)
     Serial.printf("key=%s gpio=%d n=%u wait=%u draw=%u panel=%u ms window=%d\n", info.key, info.pin, count,
@@ -290,6 +301,12 @@ static void runPocket() {
   if (keys.isPowerButtonPhysicallyPressed()) esp_restart();
   Power::deepSleepUntilPowerButton();
 }
+static uint32_t lastLogRequest = 0;
+static const char* gameQuery(const char* request) {
+  if (!info.usb) return nullptr;
+  lastLogRequest = millis();
+  return session.daily.developer.log.query(request);
+}
 static void receiveBrief() {
   const bool available = info.usb && session.canReceive();
   if (auto msg = transfer.poll(millis(), available)) Serial.println(msg);
@@ -298,7 +315,7 @@ static void receiveBrief() {
   for (int i = 0; i < 80 && Serial.available() > 0; ++i) {
     int b = Serial.read();
     if (b < 0) break;
-    if (auto msg = transfer.accept(uint8_t(b), millis(), available)) Serial.println(msg);
+    if (auto msg = transfer.accept(uint8_t(b), millis(), available, gameQuery)) Serial.println(msg);
   }
 }
 #endif
@@ -481,7 +498,11 @@ void loop() {
       if (relayRescan && Serial) Serial.printf("relay shelf at %u ms\n", unsigned(millis()));
       if (saved && repaint && Serial) Serial.printf("auto %c frame at %u ms\n", saved, unsigned(millis()));
     }
-    const unsigned waitMs = wireless.downloading() ? 2 : (transfer.active() || panel.transferring) ? 3 : 40;
+    // USB round trips can span several loop iterations. Only shorten the
+    // polling delay for the duration of a connected host's burst of reads.
+    const bool logBurst = info.usb && millis() - lastLogRequest < 100;
+    const unsigned waitMs = logBurst ? 1 : wireless.downloading() ? 2 :
+                            (transfer.active() || panel.transferring) ? 3 : 40;
 #else
     if (quiet && statusPending && !session.library.current()) {
       paintPage();

@@ -121,6 +121,7 @@ class PocketGames {
     return id ? "Guide the little robot. Push one crate onto the X in each of six bays."
               : "Put the town to sleep. One switch changes up to five windows at once.";
   }
+  int timedGame() const { return prompt == Prompt::None && game >= 2 ? game - 2 : -1; }
   bool active() const { return game >= 0; }
   bool solved() const { return !game ? s.board == 0 : bays[s.level][s.board] == 'x'; }
   unsigned level() const { return s.level; }

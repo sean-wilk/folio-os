@@ -41,3 +41,7 @@ node arcade/test.mjs
 This runs the mechanics suites, builds the preview and compares every playfield pixel and HUD value for three command traces. For integration tests in the full firmware tree, also run `python3 core/test/check.py`. These tests cannot measure panel refresh, ghosting or physical button latency.
 
 Distributed under GPLv3. See LICENSE.
+
+## Test on the Classic
+
+[Record game timings while unplugged](../core/GAME-TIMINGS.md) with **Settings → Developer tools**. Read them over USB later.
